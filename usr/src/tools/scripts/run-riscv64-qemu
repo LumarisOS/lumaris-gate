@@ -1,0 +1,44 @@
+#!/bin/sh
+
+set -eu
+
+persistent=false
+if [ "${1:-}" = --persistent ]; then
+	persistent=true
+	shift
+fi
+
+if [ "$#" -lt 4 ]; then
+	printf 'Usage: %s [--persistent] RISCV_VIRT_CODE.fd RISCV_VIRT_VARS.fd esp.fat root.img [QEMU options...]\n' "$0" >&2
+	exit 2
+fi
+
+for image in "$1" "$2" "$3" "$4"; do
+	if [ ! -f "$image" ] || [ ! -r "$image" ]; then
+		printf 'Cannot read image %s\n' "$image" >&2
+		exit 2
+	fi
+done
+
+code=$(printf '%s' "$1" | sed 's/,/,,/g')
+vars=$(printf '%s' "$2" | sed 's/,/,,/g')
+esp=$(printf '%s' "$3" | sed 's/,/,,/g')
+root=$(printf '%s' "$4" | sed 's/,/,,/g')
+shift 4
+
+root_drive=file="$root",if=none,id=root,format=raw
+if ! "$persistent"; then
+	root_drive=$root_drive,snapshot=on
+	set -- -no-reboot "$@"
+fi
+
+exec "${QEMU_SYSTEM_RISCV64:-qemu-system-riscv64}" \
+	-name Lumaris-RISC-V -machine virt,acpi=off -smp 4 -m 1536M \
+	-nographic \
+	-global virtio-mmio.force-legacy=on \
+	-drive file="$code",if=pflash,unit=0,format=raw,readonly=on \
+	-drive file="$vars",if=pflash,unit=1,format=raw,snapshot=on \
+	-drive file="$esp",if=none,id=esp,format=raw,snapshot=on \
+	-device virtio-blk-pci,drive=esp,bootindex=1 \
+	-drive "$root_drive" \
+	-device virtio-blk-device,drive=root,bus=virtio-mmio-bus.7 "$@"

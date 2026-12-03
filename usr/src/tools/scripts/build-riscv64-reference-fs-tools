@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+if (( $# != 3 )); then
+	printf 'Usage: %s reference-gate reference-proto-directory build-directory\n' "$0" >&2
+	exit 2
+fi
+
+reference=$(cd -- "$1" && pwd -P)
+proto=$(cd -- "$2" && pwd -P)
+build=$(realpath -m -- "$3")
+revision=3f7cd4cfd46338350ccedfc7356664508a61c688
+image=ghcr.io/n-hys/illumos-build@sha256:bf4da32d8241f88e97a9733528c0acebd4be9ef811d6cfe7a9bb6fe50c10fbe2
+filesystems=(tmpfs bootfs dev mntfs proc ctfs objfs sharefs fd)
+iconv_modules=(646+UCS-2BE.so UCS-2BE+646.so UTF-8+UCS-2BE.so UCS-2BE+UTF-8.so)
+xorriso=xorriso-1.5.4
+
+if [[ $(git -C "$reference" rev-parse HEAD) != "$revision" ||
+    ! -x "$reference/usr/src/cross/bin/riscv64-solaris2.11-gcc" ||
+    ! -d "$proto/usr/include" ||
+    ! -f "$reference/extra/distfiles/$xorriso.tar.gz" ]]; then
+	printf 'Prepare the RV64 reference tools, proto tree and distfiles at %s first.\n' "$revision" >&2
+	exit 2
+fi
+
+mkdir -- "$build"
+mkdir -- "$build/fs.d" "$build/m4" "$build/iconv"
+rsync -rt --exclude='*.o' "$reference/usr/src/cmd/fs.d/" "$build/fs.d/"
+rsync -rt --exclude='*.o' "$reference/usr/src/cmd/sgs/m4/" "$build/m4/"
+cp "$reference/usr/src/lib/iconv_modules/utf-8/riscv64/Makefile" "$build/iconv/"
+
+docker run --rm --user "$(id -u):$(id -g)" \
+    -v "$reference:/src:ro" -v "$build/fs.d:/src/usr/src/cmd/fs.d" \
+    -v "$build/m4:/src/usr/src/cmd/sgs/m4" \
+    -v "$build/iconv:/src/usr/src/lib/iconv_modules/utf-8/riscv64" -v "$build:/work" \
+    -v "$proto:/data/proto/root_riscv64:ro" "$image" /bin/bash -ec '
+	args=(CODEMGR_WS=/src MACH=riscv64 RELEASE_BUILD=)
+	fs_dir=/src/usr/src/cmd/fs.d
+	jobs=$1
+	xorriso=$2
+	fs_count=$3
+	shift 3
+	make -C "$fs_dir" -j "$jobs" "${args[@]}" mount umount df
+	make -C /src/usr/src/cmd/sgs/m4/i386 -j "$jobs" "${args[@]}" m4
+	for fstype in "${@:1:fs_count}"; do
+		make -C "$fs_dir/$fstype" -j "$jobs" "${args[@]}" mount
+	done
+	shift "$fs_count"
+	make -C "$fs_dir/hsfs/mount" -j "$jobs" "${args[@]}" mount
+	make -C /src/usr/src/lib/iconv_modules/utf-8/riscv64 -j "$jobs" "${args[@]}" "$@"
+	cd /work
+	tar -xf "/src/extra/distfiles/$xorriso.tar.gz"
+	cd "$xorriso"
+	patch -p0 < "/src/usr/src/oss/xorriso/patch/$xorriso.patch"
+	export PATH=/src/usr/src/cross/bin:$PATH
+	sysroot=/data/proto/root_riscv64
+	CC="riscv64-solaris2.11-gcc --sysroot=$sysroot -isystem $sysroot/usr/include -Wl,--no-relax" \
+	    CFLAGS=-O2 ./configure --host=riscv64-solaris2.11 --prefix=/usr \
+	    --disable-libreadline --disable-zlib --disable-libacl
+	make -j "$jobs"
+	riscv64-solaris2.11-strip -g xorriso/xorriso' build \
+    "${JOBS:-$(nproc)}" "$xorriso" "${#filesystems[@]}" "${filesystems[@]}" \
+    "${iconv_modules[@]}"
+
+overlay=$build/overlay
+install -D -m 0555 "$build/fs.d/mount" "$overlay/sbin/mount"
+install -D -m 0555 "$build/fs.d/umount" "$overlay/sbin/umount"
+install -D -m 0555 "$build/fs.d/df" "$overlay/usr/sbin/df"
+install -D -m 0555 "$build/m4/i386/m4" "$overlay/usr/bin/m4"
+install -D -m 0555 "$build/$xorriso/xorriso/xorriso" "$overlay/usr/bin/xorriso"
+install -D -m 0555 "$build/fs.d/hsfs/mount/mount" "$overlay/etc/fs/hsfs/mount"
+install -D -m 0444 "$build/fs.d/nfs/share/fstypes" "$overlay/etc/dfs/fstypes"
+ln -s xorriso "$overlay/usr/bin/xorrisofs"
+ln -s xorrisofs "$overlay/usr/bin/mkisofs"
+mkdir -p "$overlay/usr/ccs/bin"
+ln -s ../../bin/m4 "$overlay/usr/ccs/bin/m4"
+ln -s ../../sbin/mount "$overlay/usr/sbin/mount"
+ln -s ../../sbin/umount "$overlay/usr/sbin/umount"
+for fstype in "${filesystems[@]}"; do
+	install -D -m 0555 "$build/fs.d/$fstype/mount" \
+	    "$overlay/usr/lib/fs/$fstype/mount"
+done
+for module in "${iconv_modules[@]}"; do
+	install -D -m 0555 "$build/iconv/$module" \
+	    "$overlay/usr/lib/iconv/${module/+/%}"
+done
+mkdir -p "$overlay/usr/lib/fs/hsfs"
+ln -s ../../../../etc/fs/hsfs/mount "$overlay/usr/lib/fs/hsfs/mount"

@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+if (( $# < 3 )); then
+	printf 'Usage: %s reference-gate reference-proto-directory build-directory [module ...]\n' "$0" >&2
+	exit 2
+fi
+
+src=$(cd -- "$(dirname -- "$0")/../.." && pwd -P)
+reference=$(cd -- "$1" && pwd -P)
+proto=$(cd -- "$2" && pwd -P)
+build=$(realpath -m -- "$3")
+shift 3
+
+revision=3f7cd4cfd46338350ccedfc7356664508a61c688
+image=ghcr.io/n-hys/illumos-build@sha256:bf4da32d8241f88e97a9733528c0acebd4be9ef811d6cfe7a9bb6fe50c10fbe2
+
+if [[ $(git -C "$reference" rev-parse HEAD) != "$revision" ]]; then
+	printf 'The reference gate must be at %s.\n' "$revision" >&2
+	exit 2
+fi
+
+if [[ ! -x "$reference/usr/src/cross/bin/riscv64-solaris2.11-gcc" ||
+    ! -x "$reference/usr/src/cross/bin/ctfmerge" ||
+    ! -d "$proto/usr/include" ]]; then
+	printf 'Build the reference cross tools and RV64 prototype tree first.\n' >&2
+	exit 2
+fi
+
+for module; do
+	if [[ ! "$module" =~ ^[[:alnum:]_+-]+$ ||
+	    ( ! -f "$src/uts/riscv64/$module/Makefile" &&
+	    ! -f "$reference/usr/src/uts/modules/$module/Makefile" ) ]]; then
+		printf 'Unknown kernel module %s.\n' "$module" >&2
+		exit 2
+	fi
+done
+
+mkdir -- "$build"
+mkdir -- "$build/src" "$build/contrib"
+
+objects=(--exclude='obj64*' --exclude='debug64*')
+rsync -rt "${objects[@]}" "$reference/usr/src/uts/" "$build/uts/"
+for arch in riscv64 riscv64pf; do
+	rsync -rt "${objects[@]}" "$src/uts/$arch/" "$build/uts/$arch/"
+done
+rsync -rt --include='*/' --include='*.c' --include='*.h' \
+    --include='*.s' --include='*.S' --exclude='*' \
+    "$src/uts/common/" "$build/uts/common/"
+if [[ -f "$build/uts/common/idmap/idmap_xdr.c" ]]; then
+	sed -i 's|^#include ".*/rpcsvc/idmap_prot.h"|#include <rpcsvc/idmap_prot.h>|' \
+	    "$build/uts/common/idmap/idmap_xdr.c"
+fi
+
+cat >> "$build/uts/common/Makefile.files" <<'MAKE'
+
+COMMON_CORE_OBJS += memlist_new.o
+GENUNIX_OBJS := $(filter-out tnf_res.o,$(GENUNIX_OBJS))
+GENUNIX_OBJS += clock_process.o clock_thread.o spawn.o stdbit.o ilstr.o
+ELFEXEC_OBJS := $(filter-out old_notes.o,$(ELFEXEC_OBJS)) core_shstrtab.o
+SOCK_OBJS := $(filter-out nl7c.o nl7curi.o nl7chttp.o nl7clogd.o nl7cnca.o,$(SOCK_OBJS))
+IP_OBJS += tcp_sig.o inet_hash.o
+RPCMOD_OBJS += rpc_tags.o
+ZFS_OBJS += zcp_change_key.o zfs_fletcher_superscalar.o zfs_fletcher_superscalar4.o
+MAKE
+
+cat >> "$build/uts/common/Makefile.rules" <<'MAKE'
+
+$(OBJS_DIR)/deflate.o $(OBJS_DIR)/inflate.o $(OBJS_DIR)/trees.o: CPPFLAGS += -DHAVE_MEMCPY
+
+$(OBJS_DIR)/%.o: $(COMMONBASE)/ilstr/%.c
+	$(COMPILE.c) -o $@ $<
+	$(CTFCONVERT_O)
+
+$(OBJS_DIR)/%.o: $(COMMONBASE)/inet/%.c
+	$(COMPILE.c) -o $@ $<
+	$(CTFCONVERT_O)
+
+$(OBJS_DIR)/%.o: $(SRC)/common/bitext/%.c
+	$(COMPILE.c) -o $@ $<
+	$(CTFCONVERT_O)
+MAKE
+
+for path in "$reference"/usr/src/*; do
+	name=${path##*/}
+	case "$name" in
+	    common|contrib|uts) continue ;;
+	esac
+	ln -s -- "/reference/usr/src/$name" "$build/src/$name"
+	case "$name" in
+	    Makefile*) ln -s -- "src/$name" "$build/$name" ;;
+	esac
+done
+ln -s -- /lumaris/common "$build/common"
+ln -s -- /lumaris/contrib/libfdt "$build/contrib/libfdt"
+ln -s -- /lumaris/contrib/zlib "$build/contrib/zlib"
+for directory in common contrib uts; do
+	ln -s -- "../$directory" "$build/src/$directory"
+done
+
+docker run --rm --user "$(id -u):$(id -g)" \
+    -v "$reference:/reference:ro" -v "$src:/lumaris:ro" \
+    -v "$src/common/fs/ufsops.c:/reference/usr/src/common/fs/ufsops.c:ro" \
+    -v "$src/contrib/zlib:/reference/usr/src/contrib/zlib:ro" \
+    -v "$build:/work" -v "$proto:/proto:ro" "$image" /bin/bash -ec '
+	args=(MACH=riscv64 CODEMGR_WS=/work SRC=/work/src ROOT=/proto
+	    CROSS_TOOLS=/reference/usr/src/cross RELEASE_BUILD= PATCHID=lumaris-rv64)
+	make -C /work/uts/riscv64/genunix -j "$1" "${args[@]}" all.obj64
+	make -C /work/uts/riscv64pf/unix -j "$1" "${args[@]}" all.obj64
+	jobs=$1
+	shift
+	for module; do
+		directory=/work/uts/riscv64/$module
+		if [[ ! -f "$directory/Makefile" ]]; then
+			directory=/work/uts/modules/$module
+		fi
+		make -C "$directory" -j "$jobs" "${args[@]}" all.obj64
+	done' build "${JOBS:-$(nproc)}" "$@"

@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+if (( $# != 3 )); then
+	printf 'Usage: %s reference-gate reference-proto-directory build-directory\n' "$0" >&2
+	exit 2
+fi
+
+reference=$(cd -- "$1" && pwd -P)
+proto=$(cd -- "$2" && pwd -P)
+build=$(realpath -m -- "$3")
+libc=$reference/usr/src/lib/libc
+revision=3f7cd4cfd46338350ccedfc7356664508a61c688
+image=ghcr.io/n-hys/illumos-build@sha256:bf4da32d8241f88e97a9733528c0acebd4be9ef811d6cfe7a9bb6fe50c10fbe2
+
+if [[ $(git -C "$reference" rev-parse HEAD) != "$revision" ||
+    ! -f "$libc/riscv64/libc.so.1" || ! -d "$proto/usr/include" ]]; then
+	printf 'Build the reference RV64 userland at %s first.\n' "$revision" >&2
+	exit 2
+fi
+
+mkdir -- "$build"
+rsync -rt "$libc/" "$build/"
+patch -d "$build" -p1 <<'LIBC_PATCH'
+--- a/common/sys/execve.s
++++ b/common/sys/execve.s
+@@ -41,4 +41,8 @@
+ #include "SYS.h"
+ 
+-	SYSCALL_RVAL1(execve)
++	ENTRY(execve)
++	li	a3, 0
++	SYSTRAP_RVAL1(execve)
++	SYSCERROR
++	ret
+ 	SET_SIZE(execve)
+--- a/common/sys/fdsync.s
++++ b/common/sys/fdsync.s
+@@ -34,6 +34,17 @@
+ 
+ #include "SYS.h"
+ 
+-	SYSCALL2_RVAL1(__fdsync,fdsync)
++#define	REFERENCE_FDSYNC	0x40
++#define	FDSYNC_FILE	2
++#define	FDSYNC_DATA	3
++
++	ENTRY(__fdsync)
++	li	t0, REFERENCE_FDSYNC
++	beq	a1, t0, 1f
++	li	a1, FDSYNC_FILE
++	j	2f
++1:	li	a1, FDSYNC_DATA
++2:	SYSTRAP_RVAL1(fdsync)
++	SYSCERROR
+ 	RETC
+ 	SET_SIZE(__fdsync)
+--- a/port/sys/fcntl.c
++++ b/port/sys/fcntl.c
+@@ -89,5 +89,5 @@
+ 
+ 	default:
+-		return (syscall(SYS_fcntl, fd, cmd, arg));
++		return (syscall(SYS_fcntl, fd, cmd, arg, (intptr_t)0));
+ 	}
+ }
+LIBC_PATCH
+
+docker run --rm --user "$(id -u):$(id -g)" \
+    -v "$reference:/src:ro" -v "$build:/src/usr/src/lib/libc" \
+    -v "$proto:/data/proto/root_riscv64:ro" "$image" \
+    make -C /src/usr/src/lib/libc/riscv64 -j "${JOBS:-$(nproc)}" \
+    CODEMGR_WS=/src MACH=riscv64 RELEASE_BUILD= libc.so.1

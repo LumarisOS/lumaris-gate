@@ -1,0 +1,21 @@
+#!/bin/sh
+
+set -eu
+
+if [ "$#" -ne 2 ] || [ ! -r "$1" ] || [ ! -r "$2" ]; then
+	printf 'Usage: %s QEMU_EFI.fd system.qcow2\n' "$0" >&2
+	exit 2
+fi
+
+firmware=$1
+disk=$2
+
+exec "${QEMU_SYSTEM_AARCH64:-qemu-system-aarch64}" \
+	-name Lumaris-AArch64 \
+	-machine virt,gic-version=3,acpi=off \
+	-cpu cortex-a53 -smp 2 -m 2G \
+	-display none -serial mon:stdio \
+	-bios "$firmware" \
+	-netdev user,id=net0 -device virtio-net-device,netdev=net0 \
+	-drive file="$(printf '%s' "$disk" | sed 's/,/,,/g')",if=none,format=qcow2,id=root \
+	-device virtio-blk-device,drive=root
