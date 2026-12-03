@@ -20,8 +20,8 @@
 #
 
 #
-# Copyright 2016 Toomas Soome <tsoome@me.com>
 # Copyright (c) 2009, 2010, Oracle and/or its affiliates. All rights reserved.
+# Copyright 2016 Toomas Soome <tsoome@me.com>
 #
 
 # By default, mapfilechk operates on any file in the workspace
