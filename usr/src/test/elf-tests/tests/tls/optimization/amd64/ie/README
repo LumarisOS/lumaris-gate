@@ -1,0 +1,9 @@
+This tests the amd64 link-editor's handling of Initial Executable TLS sequences.
+
+The original C source files in orig/ are for reference. The tests use
+assembly to avoid compiler-dependent instruction sequences.
+
+The build assembles style2-with-badness.o from orig/style2-with-badness.s.
+The explicit relocation pairs R_X86_64_GOTTPOFF with LEA so the negative
+test can exercise this invalid instruction sequence with modern assemblers.
+
