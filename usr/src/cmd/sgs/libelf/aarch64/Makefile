@@ -20,7 +20,7 @@
 #
 
 #
-# Copyright 2008 Sun Microsystems, Inc.  All rights reserved.
+# Copyright 2006 Sun Microsystems, Inc.  All rights reserved.
 # Use is subject to license terms.
 #
 # Copyright 2019 OmniOS Community Edition (OmniOSce) Association.
@@ -28,14 +28,12 @@
 
 include		../Makefile.com
 
+CONVLIBDIR=	$(CONVLIBDIR64)
+
+MISCOBJS=	$(MISCOBJS64)
+
 .KEEP_STATE:
 
-ELFLIBDIR =	$(ELFLIBDIR64)
-CONVLIBDIR =	$(CONVLIBDIR64)
+install:	all .WAIT $(ROOTLIBS) $(ROOTLINKS) $(ROOTCOMPATLINKS)
 
-ROOTPROG=	$(ROOTPROG64)
-
-include		../Makefile.targ
-include		$(SRC)/Makefile.master.64
-
-install:	$(ROOTPROG64)
+include		../Makefile.targ.64
