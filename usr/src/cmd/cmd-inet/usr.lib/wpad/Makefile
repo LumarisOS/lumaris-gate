@@ -40,7 +40,7 @@ ROOTMANIFESTDIR = $(ROOTSVCNETWORK)
 CPPFLAGS +=	-DOPENSSL_API_COMPAT=10101
 
 LDLIBS +=	-ldladm -ldlpi
-NATIVE_LIBS +=	libcrypto.so
+ADJUNCT_LIBS +=	libcrypto.so
 all install := LDLIBS += -lcrypto
 
 SMOFF += all_func_returns

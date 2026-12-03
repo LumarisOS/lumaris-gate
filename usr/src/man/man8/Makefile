@@ -27,7 +27,7 @@ include		$(SRC)/Makefile.master
 
 MANSECT=	8
 
-_MANFILES=	6to4relay.8		\
+MANFILES=	6to4relay.8		\
 		Intro.8			\
 		Uutry.8			\
 		accept.8		\
@@ -181,15 +181,12 @@ _MANFILES=	6to4relay.8		\
 		if_mpadm.8		\
 		ifconfig.8		\
 		ifparse.8		\
-		ikeadm.8		\
-		ikecert.8		\
 		in.chargend.8		\
 		in.comsat.8		\
 		in.daytimed.8		\
 		in.discardd.8		\
 		in.echod.8		\
 		in.fingerd.8		\
-		in.iked.8		\
 		in.lpd.8		\
 		in.mpathd.8		\
 		in.ndpd.8		\
@@ -318,10 +315,10 @@ _MANFILES=	6to4relay.8		\
 		ncheck.8		\
 		ncheck_ufs.8		\
 		ndd.8			\
-		ndp.8			\
 		ndmpadm.8		\
 		ndmpd.8			\
 		ndmpstat.8		\
+		ndp.8			\
 		netstat.8		\
 		netstrategy.8		\
 		newaliases.8		\
@@ -352,7 +349,6 @@ _MANFILES=	6to4relay.8		\
 		pooladm.8		\
 		poolbind.8		\
 		poolcfg.8		\
-		poold.8			\
 		poolstat.8		\
 		ports.8			\
 		powerd.8		\
@@ -426,7 +422,6 @@ _MANFILES=	6to4relay.8		\
 		sasinfo.8		\
 		savecore.8		\
 		sbdadm.8		\
-		sdpadm.8		\
 		sendmail.8		\
 		share.8			\
 		share_nfs.8		\
@@ -530,8 +525,8 @@ _MANFILES=	6to4relay.8		\
 		ypxfr.8			\
 		zdb.8			\
 		zdump.8			\
-		zfs.8			\
 		zfs-program.8		\
+		zfs.8			\
 		zic.8			\
 		zoneadm.8		\
 		zoneadmd.8		\
@@ -540,6 +535,12 @@ _MANFILES=	6to4relay.8		\
 		zpool.8			\
 		zstreamdump.8		\
 		ztest.8
+
+$(HAVE_CLOSED_BINS)MANFILES +=	\
+		ikeadm.8	\
+		ikecert.8	\
+		in.iked.8	\
+		sdpadm.8
 
 i386_MANFILES=			\
 		acpidump.8	\
@@ -550,7 +551,12 @@ i386_MANFILES=			\
 		pptadm.8	\
 		rdmsr.8
 
-MANFILES=	$(_MANFILES) $($(MACH)_MANFILES)
+aarch64_MANFILES=		\
+		nvmeadm.8
+
+$(ENABLE_JAVA)MANFILES += poold.8
+
+MANFILES += $($(MACH)_MANFILES)
 
 .KEEP_STATE:
 
