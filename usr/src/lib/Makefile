@@ -22,16 +22,16 @@
 #
 # Copyright (c) 1989, 2010, Oracle and/or its affiliates. All rights reserved.
 # Copyright (c) 2012 by Delphix. All rights reserved.
-# Copyright 2020 Joyent, Inc.
 # Copyright (c) 2013 Gary Mills
 # Copyright (c) 2015 Gary Mills
-# Copyright 2022 Garrett D'Amore
 # Copyright 2016 Toomas Soome <tsoome@me.com>
-# Copyright 2018 Nexenta Systems, Inc.
 # Copyright (c) 2016, Chris Fraire <cfraire@me.com>.
 # Copyright 2017 RackTop Systems.
 # Copyright 2018 Jason King
+# Copyright 2018 Nexenta Systems, Inc.
+# Copyright 2020 Joyent, Inc.
 # Copyright 2021 OmniOS Community Edition (OmniOSce) Association.
+# Copyright 2022 Garrett D'Amore
 #
 
 include ../Makefile.master
@@ -55,8 +55,9 @@ SUBDIRS=			\
 	.WAIT
 
 # Build libraries with lots of dependents
+$(NOT_AARCH64_BLD)SUBDIRS += libm
+$(AARCH64_BLD)SUBDIRS += libm_aarch64
 SUBDIRS +=		\
-	libm		\
 	libmd		\
 	libmp		\
 	libnsl		\
@@ -66,14 +67,31 @@ SUBDIRS +=		\
 
 # Build everything else. Aside from explicit dependencies, all libraries
 # are built in parallel.
+
+# XXXARM: Things not built for AArch64 right now
+# abi -- not ported/necessary
+# c_synonyms -- not ported/necessary
+# libmvec -- not built because AArch64 has a special libm right now
+# libresolv -- libresolv.so.1 for binary compat, not needed
+# libm1 -- not built because AArch64 has a special libm right now
+#
+# libcpc -- not ported
+# libpctx -- part of cpc
+$(NOT_AARCH64_BLD)SUBDIRS += \
+	abi \
+	c_synonyms	\
+	libcpc		\
+	libmvec		\
+	libpctx		\
+	libresolv	\
+	libm1
+
 SUBDIRS +=				\
-	../cmd/sendmail/libmilter	\
-	../cmd/sgs/libelf	\
+	../cmd/sendmail/libmilter \
 	../cmd/sgs/librtld_db	\
-	abi		\
+	../cmd/sgs/libelf	\
 	auditd_plugins	\
 	brand		\
-	c_synonyms	\
 	cfgadm_plugins	\
 	crypt_modules	\
 	extendedFILE	\
@@ -89,7 +107,6 @@ SUBDIRS +=				\
 	krb5		\
 	libadm		\
 	libads		\
-	libadt_jni	\
 	libadutils	\
 	libaio		\
 	libavl		\
@@ -102,7 +119,6 @@ SUBDIRS +=				\
 	libcmdutils	\
 	libcommputil	\
 	libcontract	\
-	libcpc		\
 	libcrypt	\
 	libcryptoutil	\
 	libctf		\
@@ -121,7 +137,6 @@ SUBDIRS +=				\
 	libdns_sd	\
 	libdoor		\
 	libdtrace	\
-	libdtrace_jni	\
 	libdwarf	\
 	libefi		\
 	libelfsign	\
@@ -164,7 +179,6 @@ SUBDIRS +=				\
 	libldap5	\
 	liblgrp		\
 	liblm		\
-	libm1		\
 	libmail		\
 	libmalloc	\
 	libmapid	\
@@ -172,7 +186,6 @@ SUBDIRS +=				\
 	libmd5		\
 	libmlrpc	\
 	libmtmalloc	\
-	libmvec		\
 	libndmp		\
 	libnisdb	\
 	libnls		\
@@ -182,7 +195,6 @@ SUBDIRS +=				\
 	libpam		\
 	libpcidb	\
 	libpcsc		\
-	libpctx		\
 	libpicl		\
 	libpicltree	\
 	libpkg		\
@@ -194,7 +206,6 @@ SUBDIRS +=				\
 	librcm		\
 	librename	\
 	libreparse	\
-	libresolv	\
 	libresolv2	\
 	librestart	\
 	librpcsvc	\
@@ -243,11 +254,10 @@ SUBDIRS +=				\
 	libzfs		\
 	libzfsbootenv	\
 	libzfs_core	\
-	libzfs_jni	\
+	libzpool	\
 	libzonecfg	\
 	libzoneinfo	\
 	libzonestat	\
-	libzpool	\
 	libzutil	\
 	madv		\
 	mpapi		\
@@ -297,6 +307,18 @@ sparc_SUBDIRS=		\
 	libtsalarm	\
 	libv12n
 
+aarch64_SUBDIRS=	\
+	lib9p		\
+	libfdisk	\
+	libsaveargs
+
+JAVA_SUBDIRS =		\
+	libadt_jni	\
+	libdtrace_jni	\
+	libzfs_jni
+
+$(ENABLE_JAVA)SUBDIRS += $(JAVA_SUBDIRS)
+
 #
 # Create a special version of $(SUBDIRS) with no .WAIT's, for use with the
 # clean and clobber targets (for more information, see those targets, below).
@@ -306,66 +328,69 @@ NOWAIT_SUBDIRS= $(SUBDIRS:.WAIT=)
 DCSUBDIRS=
 
 MSGSUBDIRS=		\
-	abi		\
-	auditd_plugins	\
-	brand		\
-	cfgadm_plugins	\
+	auditd_plugins		\
+	brand			\
+	cfgadm_plugins		\
 	gss_mechs/mech_dh	\
 	gss_mechs/mech_krb5	\
-	krb5		\
-	libbsm		\
-	libc		\
-	libcfgadm	\
-	libcontract	\
-	libcurses	\
-	libdhcputil	\
-	libdiskmgt	\
-	libdladm	\
-	libgrubmgmt	\
-	libgss		\
-	libidmap	\
-	libilb		\
-	libinstzones	\
-	libipadm	\
-	libipmp		\
-	libipsecutil	\
-	libldap5	\
-	libnsl		\
-	libnwam		\
-	libofmt		\
-	libpam		\
-	libpicl		\
-	libpkg		\
-	libpool		\
-	libreparse	\
-	libsasl		\
-	libscf		\
-	libsecdb	\
-	libshare	\
-	libsldap	\
-	libslp		\
-	libsmbfs	\
-	libsmedia	\
-	libtsol		\
-	libuutil	\
-	libvrrpadm	\
-	libvscan	\
-	libzfs		\
-	libzonecfg	\
-	madv		\
-	mpss		\
-	pam_modules	\
-	pyzfs		\
-	rpcsec_gss	\
+	krb5			\
+	libbsm			\
+	libc			\
+	libcfgadm		\
+	libcontract		\
+	libcurses		\
+	libdhcputil		\
+	libdiskmgt		\
+	libdladm		\
+	libgrubmgmt		\
+	libgss			\
+	libidmap		\
+	libilb			\
+	libinstzones		\
+	libipadm		\
+	libipmp			\
+	libipsecutil		\
+	libldap5		\
+	libnsl			\
+	libnwam			\
+	libofmt			\
+	libpam			\
+	libpicl			\
+	libpkg			\
+	libpool			\
+	libreparse		\
+	libsasl			\
+	libscf			\
+	libsecdb		\
+	libshare		\
+	libsldap		\
+	libslp			\
+	libsmbfs		\
+	libsmedia		\
+	libtsol			\
+	libuutil		\
+	libvrrpadm		\
+	libvscan		\
+	libzfs			\
+	libzonecfg		\
+	madv			\
+	mpss			\
+	pam_modules		\
+	pyzfs			\
+	rpcsec_gss		\
 	$($(MACH)_MSGSUBDIRS)
+
+# XXXARM: Not built on aarch64
+$(NOT_AARCH64_BLD)MSGSUBDIRS += abi
 
 sparc_MSGSUBDIRS=	\
 	libprtdiag	\
 	libprtdiag_psr
 
 i386_MSGSUBDIRS= libfdisk
+aarch64_MSGSUBDIRS= libfdisk
 
-HDRSUBDIRS=				\
+HDRSUBDIRS=		\
 	../cmd/sendmail/libmilter	\
 	auditd_plugins	\
 	fm		\
@@ -378,7 +403,6 @@ HDRSUBDIRS=				\
 	libcmdutils	\
 	libcommputil	\
 	libcontract	\
-	libcpc		\
 	libcryptoutil	\
 	libctf		\
 	libcurses	\
@@ -395,7 +419,6 @@ HDRSUBDIRS=				\
 	libdlpi		\
 	libdns_sd	\
 	libdtrace	\
-	libdtrace_jni	\
 	libelfsign	\
 	libeti		\
 	libfakekernel	\
@@ -437,7 +460,6 @@ HDRSUBDIRS=				\
 	libpam		\
 	libpcidb	\
 	libpcsc		\
-	libpctx		\
 	libpicl		\
 	libpicltree	\
 	libpool		\
@@ -482,7 +504,6 @@ HDRSUBDIRS=				\
 	libxpio		\
 	libzfs		\
 	libzfs_core	\
-	libzfs_jni	\
 	libzoneinfo	\
 	libzonestat	\
 	mpapi		\
@@ -504,12 +525,25 @@ i386_HDRSUBDIRS=	\
 	libvmm		\
 	libvmmapi
 
+aarch64_HDRSUBDIRS=	\
+	lib9p		\
+	libfdisk	\
+	libsaveargs
+
 sparc_HDRSUBDIRS=	\
 	libds		\
 	libdscp		\
 	libpri		\
 	libv12n		\
 	storage
+
+$(ENABLE_JAVA)HDRSUBDIRS +=	\
+	libdtrace_jni		\
+	libzfs_jni
+
+$(NOT_AARCH64_BLD)HDRSUBDIRS +=		\
+	libcpc				\
+	libpctx
 
 all :=		TARGET= all
 check :=	TARGET= check
@@ -580,9 +614,9 @@ abi:		libctf libmapmalloc libproc
 auditd_plugins: libbsm libsecdb libgss libmtmalloc
 brand:		libzonecfg libmapmalloc
 cfgadm_plugins:	libdevice libdevinfo libhotplug librcm hbaapi libkstat libscf
-fm:		libexacct libipmi libzfs scsi libdevinfo libdevid libcfgadm \
+fm:		libexacct libipmi libzfs libdevinfo libdevid libcfgadm \
 		libcontract libsysevent ../cmd/sgs/libelf libdladm libsff \
-		libpcidb libdiskmgt libjedec libnvme
+		libpcidb libdiskmgt libjedec libnvme scsi
 $(SPARC_BLD)fm:	libpri
 gss_mechs/mech_dh: libgss
 gss_mechs/mech_dummy: libgss
@@ -723,7 +757,8 @@ scsi:		libfru libumem libdevid libdevinfo
 smbclnt:	libfakekernel pkcs11
 smbsrv:		libxnet libpthread librt libshare libidmap pkcs11 libsqlite \
 		libcryptoutil libreparse libcmdutils libresolv2 libsmbfs \
-		libuuid libfakekernel libads libgss libldap5 krb5 libmlrpc
+		libuuid libfakekernel libads libgss libldap5 krb5 libmlrpc \
+		libdtrace
 storage:	libdevice libdevinfo libdevid
 sun_fc:		libdevinfo libsysevent
 sun_sas:	libdevinfo libsysevent libkstat libdevid
@@ -731,12 +766,6 @@ udapl:		libdevinfo libdladm
 varpd:		libavl libidspace libumem libnsl libnvpair libmd5 librename \
 		libcustr
 
-#
-# The reason this rule checks for the existence of the
-# Makefile is that some of the directories do not exist
-# in certain situations (e.g., exportable source builds,
-# OpenSolaris).
-#
 $(SUBDIRS): FRC
 	cd $@; pwd; $(MAKE) $(TARGET)
 

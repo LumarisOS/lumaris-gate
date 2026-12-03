@@ -23,6 +23,9 @@
  * Copyright 2010 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
  */
+/*
+ * Copyright 2017 Hayashi Naoyuki
+ */
 
 /*
  * Copyright 2022 OmniOS Community Edition (OmniOSce) Association.
@@ -576,8 +579,11 @@ setcontext(const ucontext_t *ucp)
 		uc.uc_mcontext.gregs[REG_FSBASE] = (greg_t)self;
 #elif defined(__i386)
 		uc.uc_mcontext.gregs[GS] = (greg_t)LWPGS_SEL;
+#elif defined(__aarch64__)			\
+		/* Variant 1 TLS, thread pointer points to the TCB */
+		uc.uc_mcontext.gregs[REG_TP] = (greg_t)&self->ul_tcb;
 #else
-#error "none of __sparc, __amd64, __i386 defined"
+#error Unknown ISA
 #endif
 	}
 
