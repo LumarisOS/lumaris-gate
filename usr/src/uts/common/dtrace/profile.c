@@ -73,7 +73,7 @@ static dtrace_provider_id_t profile_id;
  * and the static definition doesn't seem to be overly brittle.  Still, we
  * allow for a manual override in case we get it completely wrong.
  */
-#ifdef __x86
+#if defined(__x86) || defined(__riscv)
 #define	PROF_ARTIFICIAL_FRAMES	10
 #else
 #ifdef __sparc
@@ -474,7 +474,7 @@ profile_attach(dev_info_t *devi, ddi_attach_cmd_t cmd)
 		return (DDI_FAILURE);
 	}
 
-	profile_max = ddi_getprop(DDI_DEV_T_ANY, devi, DDI_PROP_DONTPASS,
+	profile_max = ddi_prop_get_int(DDI_DEV_T_ANY, devi, DDI_PROP_DONTPASS,
 	    "profile-max-probes", PROFILE_MAX_DEFAULT);
 
 	ddi_report_dev(devi);
