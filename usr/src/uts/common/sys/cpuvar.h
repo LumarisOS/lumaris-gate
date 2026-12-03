@@ -47,6 +47,7 @@
 #include <sys/bitmap.h>
 #include <sys/rwlock.h>
 #include <sys/msacct.h>
+#include <sys/sdt.h>
 #if defined(__GNUC__) && defined(_ASM_INLINES) && defined(_KERNEL) && \
 	(defined(__i386) || defined(__amd64))
 #include <asm/cpuvar.h>
@@ -560,11 +561,9 @@ extern struct cpu *curcpup(void);
 	}
 
 #define	CPU_STATS_ADDQ(cp, class, stat, amount)	{			\
-	extern void __dtrace_probe___cpu_##class##info_##stat(uint_t,	\
-	    uint64_t *, cpu_t *);					\
 	uint64_t *stataddr = &((cp)->cpu_stats.class.stat);		\
-	__dtrace_probe___cpu_##class##info_##stat((amount),		\
-	    stataddr, cp);						\
+	DTRACE_PROBE3(__cpu_##class##info_##stat, uint_t, (uint_t)(amount), \
+	    uint64_t *, stataddr, cpu_t *, cp);				\
 	*(stataddr) += (amount);					\
 }
 

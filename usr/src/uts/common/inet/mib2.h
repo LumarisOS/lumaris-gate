@@ -35,6 +35,9 @@
 #include <netinet/in.h>	/* For in6_addr_t */
 #include <sys/tsol/label.h> /* For brange_t */
 #include <sys/tsol/label_macro.h> /* For brange_t */
+#if defined(_KERNEL) && defined(__riscv)
+#include <sys/sdt.h>
+#endif
 
 #ifdef	__cplusplus
 extern "C" {
@@ -123,17 +126,23 @@ extern "C" {
 #define	EXPER_RANGE_START	(EXPER+1)
 #define	EXPER_RANGE_END		(EXPER+4)
 
+#if defined(_KERNEL) && defined(__riscv)
+#define	MIB_PROBE(name, delta, stataddr)				\
+	DTRACE_PROBE2(__mib_##name, int, (int)(delta), void *, stataddr)
+#else
+#define	MIB_PROBE(name, delta, stataddr) {			\
+	extern void __dtrace_probe___mib_##name(int, void *);	\
+	__dtrace_probe___mib_##name(delta, stataddr);		\
+}
+#endif
+
 #define	BUMP_MIB(s, x)		{				\
-	extern void __dtrace_probe___mib_##x(int, void *);	\
-	void *stataddr = &((s)->x);				\
-	__dtrace_probe___mib_##x(1, stataddr);			\
+	MIB_PROBE(x, 1, &((s)->x));				\
 	(s)->x++;						\
 }
 
 #define	UPDATE_MIB(s, x, y)	{				\
-	extern void __dtrace_probe___mib_##x(int, void *);	\
-	void *stataddr = &((s)->x);				\
-	__dtrace_probe___mib_##x(y, stataddr);			\
+	MIB_PROBE(x, y, &((s)->x));				\
 	(s)->x += (y);						\
 }
 

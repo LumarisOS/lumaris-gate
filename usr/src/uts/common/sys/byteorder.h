@@ -22,6 +22,9 @@
 /*
  * Copyright 2009 Sun Microsystems, Inc.  All rights reserved.
  * Use is subject to license terms.
+ *
+ * Copyright 2017 Hayashi Naoyuki
+ * Copyright 2022 Michael van der Westhuizen
  */
 
 /*	Copyright (c) 1983, 1984, 1985, 1986, 1987, 1988, 1989 AT&T	*/
@@ -44,7 +47,7 @@
 #include <sys/int_types.h>
 
 #if defined(__GNUC__) && defined(_ASM_INLINES) && \
-	(defined(__i386) || defined(__amd64))
+	(defined(__i386) || defined(__amd64) || defined(__aarch64__))
 #include <asm/byteorder.h>
 #endif
 
@@ -66,6 +69,16 @@ extern "C" {
 #define	ntohll(x)	(x)
 #define	htonll(x)	(x)
 #endif	/* !_XPG4_2 || __EXTENSIONS__ */
+
+#elif defined(__GNUC__) && defined(__riscv) && !defined(ntohl)
+#define	ntohs(x)	__builtin_bswap16((uint16_t)(x))
+#define	htons(x)	__builtin_bswap16((uint16_t)(x))
+#define	ntohl(x)	__builtin_bswap32((uint32_t)(x))
+#define	htonl(x)	__builtin_bswap32((uint32_t)(x))
+#if !defined(_XPG4_2) || defined(__EXTENSIONS__)
+#define	ntohll(x)	__builtin_bswap64((uint64_t)(x))
+#define	htonll(x)	__builtin_bswap64((uint64_t)(x))
+#endif
 
 #elif !defined(ntohl) /* little-endian */
 

@@ -524,6 +524,14 @@ char architecture[] = "amd64";
 char architecture_32[] = "i386";
 char hw_provider[SYS_NMLN] = "";
 
+#elif defined(__aarch64__)
+char architecture[] = "aarch64";
+char hw_provider[SYS_NMLN] = "";
+
+#elif defined(__riscv) && __riscv_xlen == 64
+char architecture[] = "riscv64";
+char hw_provider[SYS_NMLN] = "";
+
 #else
 #error "unknown processor architecture"
 #endif

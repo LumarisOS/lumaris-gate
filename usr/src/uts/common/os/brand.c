@@ -45,6 +45,10 @@ static void brand_plat_interposition_disable(void);
 struct brand_mach_ops native_mach_ops  = {
 		NULL, NULL
 };
+#elif defined(__aarch64__) || defined(__riscv)
+struct brand_mach_ops native_mach_ops  = {
+		NULL
+};
 #else /* !__sparcv9 */
 struct brand_mach_ops native_mach_ops  = {
 		NULL, NULL, NULL, NULL
@@ -508,7 +512,7 @@ brand_solaris_cmd(int cmd, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3,
 			if (copyin((void *)arg1, &reg, sizeof (reg)) != 0)
 				return (EFAULT);
 		}
-#if defined(_LP64)
+#if defined(_SYSCALL32_IMPL)
 		else {
 			brand_common_reg32_t reg32;
 
@@ -530,7 +534,7 @@ brand_solaris_cmd(int cmd, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3,
 			    sizeof (brand_elf_data_t)) != 0)
 				return (EFAULT);
 		}
-#if defined(_LP64)
+#if defined(_SYSCALL32_IMPL)
 		else {
 			brand_elf_data32_t sed32;
 
@@ -677,7 +681,7 @@ brand_solaris_elfexec(vnode_t *vp, execa_t *uap, uarg_t *args,
 		err = elfexec(nvp, uap, args, idatap, INTP_MAXDEPTH + 1, execsz,
 		    setid, exec_file, cred, brand_action);
 	}
-#if defined(_LP64)
+#if defined(_LP64) && defined(_MULTI_DATAMODEL)
 	else {
 		err = elf32exec(nvp, uap, args, idatap, INTP_MAXDEPTH + 1,
 		    execsz, setid, exec_file, cred, brand_action);
@@ -729,7 +733,7 @@ brand_solaris_elfexec(vnode_t *vp, execa_t *uap, uarg_t *args,
 		    &voffset, exec_file, &interp, &env.ex_bssbase,
 		    &env.ex_brkbase, &env.ex_brksize, NULL);
 	}
-#if defined(_LP64)
+#if defined(_LP64) && defined(_MULTI_DATAMODEL)
 	else {
 		Elf32_Ehdr ehdr32;
 		Elf32_Addr uphdr_vaddr32;
@@ -790,7 +794,7 @@ brand_solaris_elfexec(vnode_t *vp, execa_t *uap, uarg_t *args,
 			    &uphdr_vaddr, &voffset, exec_file, &interp,
 			    NULL, NULL, NULL, &lddata);
 		}
-#if defined(_LP64)
+#if defined(_LP64) && defined(_MULTI_DATAMODEL)
 		else {
 			Elf32_Ehdr ehdr32;
 			Elf32_Addr uphdr_vaddr32;
@@ -886,7 +890,7 @@ brand_solaris_elfexec(vnode_t *vp, execa_t *uap, uarg_t *args,
 		    sizeof (auxflags_auxv)) != 0)
 			return (EFAULT);
 	}
-#if defined(_LP64)
+#if defined(_SYSCALL32_IMPL)
 	else {
 		auxv32_t	auxflags_auxv32;
 
@@ -918,7 +922,7 @@ brand_solaris_elfexec(vnode_t *vp, execa_t *uap, uarg_t *args,
 		    sizeof (brand_auxv)) != 0)
 			return (EFAULT);
 	}
-#if defined(_LP64)
+#if defined(_SYSCALL32_IMPL)
 	else {
 		auxv32_t brand_auxv32[] = {
 		    { AT_SUN_BRAND_AUX1, 0 },
