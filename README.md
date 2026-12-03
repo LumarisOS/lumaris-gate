@@ -8,6 +8,12 @@ The illumos build must be run on an illumos-based operating system.  See the
 [Building illumos](https://illumos.org/docs/developers/build/) section of our
 documentation for detailed instructions.
 
+For the Lumaris AArch64 kernel and QEMU UEFI build, see the
+[AArch64 build notes](./AArch64-README.md).
+
+For the Lumaris RISC-V kernel and QEMU UEFI build, see the
+[RISC-V build notes](./RISCV64-README.md).
+
 ## Contributing
 
 Code changes must be reviewed and tested.  If you'd like to submit a change for
