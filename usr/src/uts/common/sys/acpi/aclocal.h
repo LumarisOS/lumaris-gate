@@ -221,6 +221,22 @@ typedef struct acpi_rw_lock
 #define ACPI_MAX_LOCK                   1
 #define ACPI_NUM_LOCK                   (ACPI_MAX_LOCK+1)
 
+/*
+ * XXXARM: This is in sys/ccompile.h, but boot doesn't use system headers at all
+ * and if it does, conflicts abound.  So we do this, which is bad.
+ */
+#if !defined(__nonstring)
+#if defined(__has_attribute)
+#if __has_attribute(__nonstring__)
+/* To silence warnings about null terminator not fitting into an array. */
+#define	__nonstring	__attribute__((__nonstring__))
+#endif
+#endif /* __has_attribute */
+#endif /* !defined(__nonstring) */
+
+#if !defined(__nonstring)
+#define	__nonstring
+#endif
 
 /* This Thread ID means that the mutex is not in use (unlocked) */
 

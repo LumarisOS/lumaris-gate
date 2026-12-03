@@ -140,7 +140,7 @@ struct sda_slot {
 	/* Other CID and CSD values */
 	uint32_t	s_mfg;		/* mfg id */
 	char		s_prod[8];	/* product id */
-	char		s_oem[2];	/* oem id */
+	char		s_oem[3];	/* oem id */
 	uint32_t	s_serial;
 	uint8_t		s_majver;
 	uint8_t		s_minver;
