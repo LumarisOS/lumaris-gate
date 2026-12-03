@@ -218,6 +218,9 @@ char *kobj_module_path;				/* module search path */
 vmem_t	*text_arena;				/* module text arena */
 static vmem_t *data_arena;			/* module data & bss arena */
 static vmem_t *ctf_arena;			/* CTF debug data arena */
+#if defined(__riscv)
+static vmem_t *dso_arena;
+#endif
 static struct modctl *kobj_modules = NULL;	/* modules loaded */
 int kobj_mmu_pagesize;				/* system pagesize */
 static int lg_pagesize;				/* "large" pagesize */
@@ -274,7 +277,7 @@ static caddr_t _data;
  * variable to modify it - within krtld, of course -
  * outside of krtld, e_data is used in all kernels.
  */
-#if defined(__sparc)
+#if defined(__sparc) || defined(__aarch64__) || defined(__riscv)
 static caddr_t _edata;
 #else
 extern caddr_t _edata;
@@ -405,7 +408,7 @@ kobj_init(
 		goto fail;
 	}
 #else
-	/* on x86, we always boot with a ramdisk */
+	/* on x86 and aarch64, we always boot with a ramdisk */
 	if (kobj_boot_mountroot() != 0) {
 		goto fail;
 	}
@@ -664,6 +667,10 @@ attr_val(val_t *bootaux)
 			ASSERT(phdr->p_vaddr != 0);
 			dynseg = phdr->p_vaddr;
 			dynsize = phdr->p_memsz;
+#elif defined(__aarch64__) || defined(__riscv)
+			ASSERT(phdr->p_flags & PF_W);
+			_data = (caddr_t)phdr->p_vaddr;
+			_edata = _data + phdr->p_memsz;
 #else
 			ASSERT(phdr->p_vaddr == 0);
 #endif
@@ -1539,6 +1546,13 @@ kobj_getmodinfo(void *xmp, struct modinfo *modinfo)
 	struct module *mp;
 	mp = (struct module *)xmp;
 
+#if defined(__riscv)
+	if (mp->dso != NULL) {
+		modinfo->mi_base = mp->dso;
+		modinfo->mi_size = mp->dso_size;
+		return;
+	}
+#endif
 	modinfo->mi_base = mp->text;
 	modinfo->mi_size = mp->text_size + mp->data_size;
 }
@@ -1563,6 +1577,11 @@ kobj_export_ksyms(struct module *mp)
 	size_t symsize = mp->symhdr->sh_entsize;
 	size_t locals = 1;
 	size_t strsize;
+	boolean_t preserve_ctf_order = B_FALSE;
+
+#if defined(__riscv)
+	preserve_ctf_order = mp->dso != NULL && mp->ctfdata != NULL;
+#endif
 
 	/*
 	 * Make a copy of the original module structure.
@@ -1573,7 +1592,8 @@ kobj_export_ksyms(struct module *mp)
 	/*
 	 * Compute the sizes of the new symbol table sections.
 	 */
-	for (nsyms = strsize = 1, osp = (Sym *)omp->symtbl; osp < esp; osp++) {
+	for (nsyms = strsize = 1, osp = (Sym *)omp->symtbl;
+	    !preserve_ctf_order && osp < esp; osp++) {
 		if (osp->st_value == 0)
 			continue;
 		if (sym_lookup(omp, osp) == NULL)
@@ -1584,6 +1604,11 @@ kobj_export_ksyms(struct module *mp)
 			locals++;
 		nsyms++;
 		strsize += namelen + 1;
+	}
+	if (preserve_ctf_order) {
+		nsyms = omp->nsyms;
+		strsize = omp->strhdr->sh_size;
+		locals = omp->symhdr->sh_info;
 	}
 
 	mp->nsyms = nsyms;
@@ -1644,7 +1669,15 @@ kobj_export_ksyms(struct module *mp)
 	/*
 	 * Construct the new symbol table.
 	 */
-	for (nsyms = strsize = 1, osp = (Sym *)omp->symtbl; osp < esp; osp++) {
+	if (preserve_ctf_order) {
+		bcopy(omp->symtbl, mp->symtbl, nsyms * symsize);
+		bcopy(omp->strings, mp->strings, strsize);
+		bcopy(omp->buckets, mp->buckets,
+		    mp->hashsize * sizeof (symid_t));
+		bcopy(omp->chains, mp->chains, nsyms * sizeof (symid_t));
+	}
+	for (nsyms = strsize = 1, osp = (Sym *)omp->symtbl;
+	    !preserve_ctf_order && osp < esp; osp++) {
 		if (osp->st_value == 0)
 			continue;
 		if (sym_lookup(omp, osp) == NULL)
@@ -1665,7 +1698,7 @@ kobj_export_ksyms(struct module *mp)
 	/*
 	 * Free the old section headers -- we'll never need them again.
 	 */
-	if (!(mp->flags & KOBJ_PRIM)) {
+	if (!(mp->flags & KOBJ_PRIM) && omp->shdrs != NULL) {
 		uint_t	shn;
 		Shdr	*shp;
 
@@ -1905,6 +1938,375 @@ kobj_set_ctf(struct module *mp, caddr_t data, size_t size)
 	membar_producer();
 }
 
+#if defined(__riscv)
+static boolean_t
+kobj_dso_range(uint64_t size, uint64_t offset, uint64_t length)
+{
+	return (offset <= size && length <= size - offset);
+}
+
+static int
+kobj_dso_segment(struct module *mp, const Phdr *phdr)
+{
+	uint_t prot = 0;
+
+	if (phdr->p_flags & PF_R)
+		prot |= PROT_READ;
+	if (phdr->p_flags & PF_W)
+		prot |= PROT_WRITE;
+	if (phdr->p_flags & PF_X)
+		prot |= PROT_EXEC;
+
+	return (as_setprot(&kas, mp->dso + phdr->p_vaddr,
+	    P2ROUNDUP(phdr->p_memsz, PAGESIZE), prot));
+}
+
+static int
+kobj_dso_read_ctf(struct module *mp, struct _buf *file, uint64_t filesize,
+    uint64_t imagesize)
+{
+	struct module metadata = { 0 };
+	Shdr *sections, *symhdr = NULL, *strhdr;
+	Sym *symbols;
+	size_t section_size, symbols_size, strings_size;
+	char *dynamic_symbols;
+	size_t dynamic_symsize;
+	int error = -1;
+
+	if ((_moddebug & MODDEBUG_NOCTF) || mp->shnum == 0)
+		return (0);
+	if (mp->hdr.e_shentsize != sizeof (Shdr) ||
+	    mp->shstrndx >= mp->shnum || mp->shnum >= SHN_LORESERVE)
+		return (-1);
+	section_size = mp->shnum * sizeof (Shdr);
+	if (!kobj_dso_range(filesize, mp->hdr.e_shoff, section_size))
+		return (-1);
+
+	sections = kobj_alloc(section_size, KM_WAIT | KM_TMP);
+	if (kobj_read_file(file, (char *)sections, section_size,
+	    mp->hdr.e_shoff) != section_size)
+		goto out;
+	for (uint_t index = 1; index < mp->shnum; index++) {
+		Shdr *section = &sections[index];
+
+		if (section->sh_type != SHT_NOBITS &&
+		    !kobj_dso_range(filesize, section->sh_offset, section->sh_size))
+			goto out;
+		if (section->sh_type == SHT_SYMTAB) {
+			if (symhdr != NULL)
+				goto out;
+			symhdr = section;
+		}
+	}
+	if (sections[mp->shstrndx].sh_type != SHT_STRTAB)
+		goto out;
+
+	metadata.hdr = mp->hdr;
+	metadata.filename = mp->filename;
+	metadata.shdrs = (char *)sections;
+	metadata.shnum = mp->shnum;
+	metadata.shstrndx = mp->shstrndx;
+	if (symhdr != NULL)
+		metadata.symtbl_section = symhdr - sections;
+	if (get_ctf(&metadata, file) != 0)
+		goto out;
+	if (metadata.ctfdata == NULL) {
+		error = 0;
+		goto out;
+	}
+	if (symhdr == NULL || symhdr->sh_link >= mp->shnum ||
+	    symhdr->sh_entsize != sizeof (Sym) || symhdr->sh_size == 0 ||
+	    symhdr->sh_size % sizeof (Sym) != 0)
+		goto out;
+	strhdr = &sections[symhdr->sh_link];
+	if (strhdr->sh_type != SHT_STRTAB || strhdr->sh_size == 0)
+		goto out;
+	symbols_size = symhdr->sh_size;
+	strings_size = strhdr->sh_size;
+	metadata.nsyms = symbols_size / sizeof (Sym);
+	if (symhdr->sh_info == 0 || symhdr->sh_info > metadata.nsyms)
+		goto out;
+	metadata.hashsize = kobj_gethashsize(metadata.nsyms);
+	metadata.symsize = 2 * sizeof (Shdr) + symbols_size + strings_size +
+	    ((size_t)metadata.hashsize + metadata.nsyms) * sizeof (symid_t);
+	metadata.symspace = kobj_zalloc(metadata.symsize, KM_WAIT);
+	metadata.symhdr = (Shdr *)metadata.symspace;
+	metadata.strhdr = metadata.symhdr + 1;
+	metadata.symtbl = (char *)(metadata.strhdr + 1);
+	metadata.buckets = (symid_t *)(metadata.symtbl + symbols_size);
+	metadata.chains = metadata.buckets + metadata.hashsize;
+	metadata.strings = (char *)(metadata.chains + metadata.nsyms);
+	*metadata.symhdr = *symhdr;
+	*metadata.strhdr = *strhdr;
+	if (kobj_read_file(file, metadata.symtbl, symbols_size,
+	    symhdr->sh_offset) != symbols_size ||
+	    kobj_read_file(file, metadata.strings, strings_size,
+	    strhdr->sh_offset) != strings_size ||
+	    metadata.strings[0] != '\0' ||
+	    metadata.strings[strings_size - 1] != '\0')
+		goto out;
+
+	symbols = (Sym *)metadata.symtbl;
+	for (uint_t index = 1; index < metadata.nsyms; index++) {
+		Sym *symbol = &symbols[index];
+		uint_t section = symbol->st_shndx;
+
+		if (symbol->st_name >= strings_size)
+			goto out;
+		if (section == SHN_UNDEF || section == SHN_ABS)
+			continue;
+		if (section >= mp->shnum)
+			goto out;
+		if (!(sections[section].sh_flags & SHF_ALLOC))
+			continue;
+		if (!kobj_dso_range(imagesize, symbol->st_value, symbol->st_size))
+			goto out;
+		symbol->st_value += (uintptr_t)mp->dso;
+	}
+	for (uint_t index = metadata.nsyms; --index != 0; ) {
+		Sym *symbol = &symbols[index];
+		uint_t section = symbol->st_shndx;
+
+		if (symbol->st_name != 0 && (section == SHN_ABS ||
+		    (section != SHN_UNDEF &&
+		    (sections[section].sh_flags & SHF_ALLOC))))
+			sym_insert(&metadata, metadata.strings + symbol->st_name,
+			    index);
+	}
+
+	dynamic_symbols = mp->symspace;
+	dynamic_symsize = mp->symsize;
+	mp->symspace = metadata.symspace;
+	mp->symsize = metadata.symsize;
+	mp->symhdr = metadata.symhdr;
+	mp->strhdr = metadata.strhdr;
+	mp->symtbl = metadata.symtbl;
+	mp->buckets = metadata.buckets;
+	mp->chains = metadata.chains;
+	mp->strings = metadata.strings;
+	mp->hashsize = metadata.hashsize;
+	mp->nsyms = metadata.nsyms;
+	mp->ctfdata = metadata.ctfdata;
+	mp->ctfsize = metadata.ctfsize;
+	kobj_free(dynamic_symbols, dynamic_symsize);
+	metadata.symspace = NULL;
+	metadata.ctfdata = NULL;
+	error = 0;
+out:
+	if (metadata.symspace != NULL)
+		kobj_free(metadata.symspace, metadata.symsize);
+	if (metadata.ctfdata != NULL)
+		kobj_free(metadata.ctfdata, metadata.ctfsize);
+	kobj_free(sections, section_size);
+	return (error);
+}
+
+static int
+kobj_load_dso(struct modctl *modp, struct module *mp, struct _buf *file)
+{
+	Phdr *headers, *text = NULL, *data = NULL, *dynamic = NULL;
+	uint64_t filesize, imagesize = 0;
+	size_t hdrsize, symsize;
+	uint_t *hash;
+	Dyn *dyn, *entries, *end;
+	uintptr_t hashoff = 0, symoff = 0, stroff = 0, rela = 0, jmprel = 0;
+	size_t strsize = 0, relasz = 0, pltsz = 0;
+	size_t syment = 0, relaent = 0;
+	uint64_t pltrel = DT_RELA;
+	char dep[MODMAXNAMELEN];
+	int error = -1;
+
+	if (standalone || dso_arena == NULL || mp->phnum == 0 ||
+	    mp->phnum > UINT16_MAX || mp->hdr.e_phentsize != sizeof (Phdr) ||
+	    kobj_get_filesize(file, &filesize) != 0 || filesize > INT_MAX)
+		return (-1);
+
+	hdrsize = mp->phnum * sizeof (Phdr);
+	if (!kobj_dso_range(filesize, mp->hdr.e_phoff, hdrsize))
+		return (-1);
+	headers = kobj_alloc(hdrsize, KM_WAIT | KM_TMP);
+	if (kobj_read_file(file, (char *)headers, hdrsize,
+	    mp->hdr.e_phoff) != hdrsize)
+		goto out;
+
+	for (uint_t index = 0; index < mp->phnum; index++) {
+		Phdr *phdr = &headers[index];
+		Phdr **segment;
+
+		if (phdr->p_type == PT_DYNAMIC) {
+			if (dynamic != NULL)
+				goto out;
+			dynamic = phdr;
+			continue;
+		}
+		if (phdr->p_type != PT_LOAD || phdr->p_memsz == 0)
+			continue;
+		if ((phdr->p_flags & (PF_W | PF_X)) == (PF_W | PF_X) ||
+		    (phdr->p_vaddr & PAGEOFFSET) != 0 ||
+		    phdr->p_filesz > phdr->p_memsz ||
+		    !kobj_dso_range(filesize, phdr->p_offset, phdr->p_filesz) ||
+		    !kobj_dso_range(INT_MAX, phdr->p_vaddr, phdr->p_memsz))
+			goto out;
+		segment = (phdr->p_flags & PF_W) ? &data : &text;
+		if (*segment != NULL)
+			goto out;
+		*segment = phdr;
+		imagesize = MAX(imagesize, phdr->p_vaddr + phdr->p_memsz);
+	}
+	if (text == NULL || text->p_vaddr != 0 || !(text->p_flags & PF_X) ||
+	    data == NULL || data->p_vaddr < P2ROUNDUP(text->p_memsz, PAGESIZE) ||
+	    dynamic == NULL || dynamic->p_filesz == 0 ||
+	    dynamic->p_vaddr < data->p_vaddr ||
+	    !kobj_dso_range(data->p_filesz, dynamic->p_vaddr - data->p_vaddr,
+	    dynamic->p_filesz) || dynamic->p_vaddr % sizeof (Addr) != 0 ||
+	    dynamic->p_filesz % sizeof (Dyn) != 0)
+		goto out;
+
+	mp->dso_size = P2ROUNDUP(imagesize, PAGESIZE);
+	mp->dso = vmem_alloc(dso_arena, mp->dso_size, VM_SLEEP | VM_BESTFIT);
+	bzero(mp->dso, mp->dso_size);
+	if (kobj_read_file(file, mp->dso, text->p_filesz, text->p_offset) !=
+	    text->p_filesz || kobj_read_file(file, mp->dso + data->p_vaddr,
+	    data->p_filesz, data->p_offset) != data->p_filesz)
+		goto out;
+
+	entries = (Dyn *)(mp->dso + dynamic->p_vaddr);
+	end = entries + dynamic->p_filesz / sizeof (Dyn);
+	for (dyn = entries; dyn != end && dyn->d_tag != DT_NULL; dyn++) {
+		uint64_t value = dyn->d_un.d_val;
+
+		switch (dyn->d_tag) {
+		case DT_HASH:
+			hashoff = value;
+			break;
+		case DT_SYMTAB:
+			symoff = value;
+			break;
+		case DT_SYMENT:
+			syment = value;
+			break;
+		case DT_STRTAB:
+			stroff = value;
+			break;
+		case DT_STRSZ:
+			strsize = value;
+			break;
+		case DT_RELA:
+			rela = value;
+			break;
+		case DT_RELAENT:
+			relaent = value;
+			break;
+		case DT_RELASZ:
+			relasz = value;
+			break;
+		case DT_JMPREL:
+			jmprel = value;
+			break;
+		case DT_PLTREL:
+			pltrel = value;
+			break;
+		case DT_PLTRELSZ:
+			pltsz = value;
+			break;
+		case DT_REL:
+			goto out;
+		}
+	}
+	if (dyn == end || hashoff == 0 || symoff == 0 || stroff == 0 ||
+	    hashoff % sizeof (uint_t) != 0 ||
+	    !kobj_dso_range(imagesize, hashoff, 2 * sizeof (uint_t)) ||
+	    syment != sizeof (Sym) || strsize == 0 ||
+	    !kobj_dso_range(imagesize, stroff, strsize) ||
+	    (relasz != 0 && (relaent != sizeof (Rela) ||
+	    rela % sizeof (Addr) != 0 || relasz % sizeof (Rela) != 0 ||
+	    !kobj_dso_range(imagesize, rela, relasz))) ||
+	    (pltsz != 0 && (pltrel != DT_RELA || jmprel % sizeof (Addr) != 0 ||
+	    pltsz % sizeof (Rela) != 0 ||
+	    !kobj_dso_range(imagesize, jmprel, pltsz))))
+		goto out;
+
+	hash = (uint_t *)(mp->dso + hashoff);
+	mp->nsyms = hash[1];
+	symsize = (size_t)mp->nsyms * sizeof (Sym);
+	if (mp->nsyms == 0 || !kobj_dso_range(imagesize, symoff, symsize) ||
+	    mp->dso[stroff + strsize - 1] != '\0')
+		goto out;
+	for (Dyn *tag = entries; tag < dyn; tag++) {
+		if (tag->d_tag == DT_NEEDED && tag->d_un.d_val >= strsize)
+			goto out;
+	}
+
+	mp->hashsize = kobj_gethashsize(mp->nsyms);
+	mp->symsize = 2 * sizeof (Shdr) + symsize + strsize +
+	    ((size_t)mp->hashsize + mp->nsyms) * sizeof (symid_t);
+	mp->symspace = kobj_zalloc(mp->symsize, KM_WAIT);
+	mp->symhdr = (Shdr *)mp->symspace;
+	mp->strhdr = mp->symhdr + 1;
+	mp->symtbl = (char *)(mp->strhdr + 1);
+	mp->buckets = (symid_t *)(mp->symtbl + symsize);
+	mp->chains = mp->buckets + mp->hashsize;
+	mp->strings = (char *)(mp->chains + mp->nsyms);
+	mp->symhdr->sh_size = symsize;
+	mp->symhdr->sh_entsize = sizeof (Sym);
+	mp->strhdr->sh_size = strsize;
+	bcopy(mp->dso + symoff, mp->symtbl, symsize);
+	bcopy(mp->dso + stroff, mp->strings, strsize);
+
+	for (uint_t index = 1; index < mp->nsyms; index++) {
+		Sym *symbol = (Sym *)mp->symtbl + index;
+
+		if (symbol->st_name >= strsize)
+			goto out;
+		if (symbol->st_shndx == SHN_UNDEF || symbol->st_shndx == SHN_ABS)
+			continue;
+		if (!kobj_dso_range(imagesize, symbol->st_value, symbol->st_size))
+			goto out;
+		symbol->st_value += (uintptr_t)mp->dso;
+	}
+	for (uint_t index = 1; index < mp->nsyms; index++) {
+		Sym *symbol = (Sym *)mp->symtbl + index;
+
+		if (symbol->st_name != 0 && symbol->st_shndx != SHN_UNDEF)
+			sym_insert(mp, mp->strings + symbol->st_name, index);
+	}
+
+	mp->text = mp->dso;
+	mp->text_size = text->p_memsz;
+	mp->data = mp->dso + data->p_vaddr;
+	mp->data_size = data->p_memsz;
+	modp->mod_text = mp->text;
+	modp->mod_text_size = mp->text_size;
+	if (process_dynamic(mp, (char *)entries, mp->strings) != 0)
+		goto out;
+	if (mp->depends_on == NULL)
+		mp->depends_on = depends_on(mp);
+	if (do_dependents(modp, dep, sizeof (dep)) != 0 ||
+	    do_symbols(mp, 0) < 0)
+		goto out;
+
+	if ((relasz != 0 && do_relocate(mp, mp->dso + rela,
+	    relasz / sizeof (Rela), sizeof (Rela), (Addr)mp->dso) != 0) ||
+	    (pltsz != 0 && do_relocate(mp, mp->dso + jmprel,
+	    pltsz / sizeof (Rela), sizeof (Rela), (Addr)mp->dso) != 0) ||
+	    as_setprot(&kas, mp->dso, mp->dso_size, PROT_READ) != 0 ||
+	    kobj_dso_segment(mp, text) != 0 || kobj_dso_segment(mp, data) != 0)
+		goto out;
+
+	kobj_sync_instruction_memory(mp->text, mp->text_size);
+	mp->flags |= KOBJ_RELOCATED;
+	if (kobj_dso_read_ctf(mp, file, filesize, imagesize) != 0) {
+		_kobj_printf(ops, "%s debug information will not be available\n",
+		    mp->filename);
+	}
+	kobj_export_module(mp);
+	error = 0;
+out:
+	kobj_free(headers, hdrsize);
+	return (error);
+}
+#endif
+
 int
 kobj_load_module(struct modctl *modp, int use_path)
 {
@@ -1993,6 +2395,20 @@ kobj_load_module(struct modctl *modp, int use_path)
 #endif
 		goto bad;
 	}
+
+#if defined(__riscv)
+	if (mp->hdr.e_type == ET_DYN) {
+		kobj_notify(KOBJ_NOTIFY_MODLOADING, modp);
+		module_assign(modp, mp);
+		if (kobj_load_dso(modp, mp, file) != 0) {
+			_kobj_printf(ops, "%s error loading shared module\n", modname);
+			goto bad;
+		}
+		kobj_notify(KOBJ_NOTIFY_MODLOADED, modp);
+		kobj_close_file(file);
+		return (0);
+	}
+#endif
 
 	/*
 	 * All modules, save for unix, should be relocatable (as opposed to
@@ -2323,10 +2739,17 @@ free_module_data(struct module *mp)
 
 	if (mp->sdt_tab)
 		kobj_texthole_free(mp->sdt_tab, mp->sdt_size);
-	if (mp->text)
-		vmem_free(text_arena, mp->text, mp->text_size);
-	if (mp->data)
-		vmem_free(data_arena, mp->data, mp->data_size);
+#if defined(__riscv)
+	if (mp->dso != NULL) {
+		vmem_free(dso_arena, mp->dso, mp->dso_size);
+	} else
+#endif
+	{
+		if (mp->text)
+			vmem_free(text_arena, mp->text, mp->text_size);
+		if (mp->data)
+			vmem_free(data_arena, mp->data, mp->data_size);
+	}
 	if (mp->depends_on)
 		kobj_free(mp->depends_on, strlen(mp->depends_on)+1);
 	if (mp->filename)
@@ -2757,9 +3180,12 @@ get_ctf(struct module *mp, struct _buf *file)
 
 	shp = (Shdr *)(mp->shdrs + mp->shstrndx * mp->hdr.e_shentsize);
 	shstrlen = shp->sh_size;
+	if (shstrlen == 0)
+		return (-1);
 	shstrtab = kobj_alloc(shstrlen, KM_WAIT|KM_TMP);
 
-	if (kobj_read_file(file, shstrtab, shstrlen, shp->sh_offset) < 0) {
+	if (kobj_read_file(file, shstrtab, shstrlen, shp->sh_offset) !=
+	    shstrlen || shstrtab[shstrlen - 1] != '\0') {
 		_kobj_printf(ops, "krtld: get_ctf: %s, ",
 		    mp->filename);
 		_kobj_printf(ops, "error reading section %u\n",
@@ -2773,10 +3199,16 @@ get_ctf(struct module *mp, struct _buf *file)
 
 		if (shp->sh_size != 0 && shp->sh_name < shstrlen &&
 		    strcmp(shstrtab + shp->sh_name, ".SUNW_ctf") == 0) {
+			if (shp->sh_type != SHT_PROGBITS ||
+			    (shp->sh_link != 0 && mp->symtbl_section != 0 &&
+			    shp->sh_link != mp->symtbl_section)) {
+				kobj_free(shstrtab, shstrlen);
+				return (-1);
+			}
 			ctfdata = kobj_alloc(shp->sh_size, KM_WAIT|KM_SCRATCH);
 
 			if (kobj_read_file(file, ctfdata, shp->sh_size,
-			    shp->sh_offset) < 0) {
+			    shp->sh_offset) != shp->sh_size) {
 				_kobj_printf(ops, "krtld: get_ctf: %s, error "
 				    "reading .SUNW_ctf data\n", mp->filename);
 				kobj_free(ctfdata, shp->sh_size);
@@ -3354,6 +3786,9 @@ kobj_searchsym(struct module *mp, uintptr_t value, ulong_t *offset)
 	for (symnum = 1, sym = symtabptr + 1;
 	    symnum < mp->nsyms; symnum++, sym = (Sym *)
 	    ((uintptr_t)sym + mp->symhdr->sh_entsize)) {
+		if (sym->st_name == 0 || sym->st_shndx == SHN_UNDEF ||
+		    sym->st_value == 0)
+			continue;
 		if (ELF_ST_BIND(sym->st_info) != STB_GLOBAL) {
 			if (ELF_ST_BIND(sym->st_info) != STB_LOCAL)
 				continue;
@@ -4210,6 +4645,11 @@ kobj_sync(void)
 
 	ctf_arena = vmem_create("ctf", NULL, 0, sizeof (uint_t),
 	    segkmem_alloc, segkmem_free, heap_arena, 0, VM_SLEEP);
+
+#if defined(__riscv)
+	dso_arena = vmem_create("module_dso", NULL, 0, PAGESIZE,
+	    segkmem_alloc, segkmem_free, heap_arena, 0, VM_SLEEP);
+#endif
 
 	/*
 	 * Move symbol tables from boot memory to ksyms_arena.

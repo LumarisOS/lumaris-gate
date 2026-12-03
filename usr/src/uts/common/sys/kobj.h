@@ -24,6 +24,8 @@
  *
  * Copyright 2017 RackTop Systems.
  * Copyright (c) 2017 Joyent, Inc.
+ * Copyright 2017 Hayashi Naoyuki
+ * Copyright 2022 Michael van der Westhuizen
  * Copyright 2025 MNX Cloud, Inc.
  * Copyright 2025 Oxide Computer Company
  */
@@ -82,6 +84,11 @@ struct module {
 	size_t data_size;
 	char *text;
 	char *data;
+
+#if defined(__riscv)
+	size_t dso_size;
+	char *dso;
+#endif
 
 	unsigned int symtbl_section;
 	/* pointers into symspace, or NULL */
@@ -206,7 +213,8 @@ extern void do_hotinlines(struct module *);
 
 extern int kobj_filbuf(struct _buf *);
 extern void kobj_sync(void);
-#if defined(__i386) || defined(__sparc) || defined(__amd64)
+#if defined(__i386) || defined(__sparc) || defined(__amd64) || \
+    defined(__aarch64__) || defined(__riscv)
 extern void kobj_vmem_init(vmem_t **, vmem_t **);
 #else
 #error "ISA not supported"

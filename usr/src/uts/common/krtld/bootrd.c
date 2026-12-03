@@ -29,6 +29,9 @@
 #include <sys/sunddi.h>
 #include <sys/bootconf.h>
 #include <sys/bootvfs.h>
+#if defined(__riscv)
+#include <sys/byteorder.h>
+#endif
 #include <sys/filep.h>
 #include <sys/kobj.h>
 #include <sys/varargs.h>
@@ -174,6 +177,12 @@ kobj_boot_mountroot()
 		kobj_printf("failed to get ramdisk from boot\n");
 		return (-1);
 	}
+
+#if defined(__riscv)
+	rd_start = ntohll(rd_start);
+	rd_end = ntohll(rd_end);
+#endif
+
 #ifdef KOBJ_DEBUG
 	kobj_printf("ramdisk range: 0x%llx-%llx\n", rd_start, rd_end);
 #endif
