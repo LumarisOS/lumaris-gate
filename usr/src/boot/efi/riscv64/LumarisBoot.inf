@@ -1,0 +1,29 @@
+[Defines]
+  INF_VERSION = 0x00010005
+  BASE_NAME   = LumarisBoot
+  FILE_GUID   = 7C056740-C5FA-45B2-94A5-23C0F92216D3
+  MODULE_TYPE = UEFI_APPLICATION
+  ENTRY_POINT = UefiMain
+
+[Sources]
+  boot.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  UefiCpuPkg/UefiCpuPkg.dec
+
+[LibraryClasses]
+  BaseMemoryLib
+  FdtLib
+  MemoryAllocationLib
+  UefiApplicationEntryPoint
+  UefiBootServicesTableLib
+  UefiLib
+
+[Guids]
+  gFdtTableGuid
+
+[Protocols]
+  gEfiLoadedImageProtocolGuid
+  gEfiSimpleFileSystemProtocolGuid
+  gRiscVEfiBootProtocolGuid

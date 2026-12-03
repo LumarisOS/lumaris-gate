@@ -1,0 +1,60 @@
+OUTPUT_ARCH(riscv)
+ENTRY(_start)
+
+SECTIONS
+{
+	. = 0x84000000;
+	_BootStart = .;
+	.text : {
+		*(.text)
+		*(.text.*)
+		. = ALIGN(0x16);
+		*(.srodata)
+		*(.srodata.*)
+		*(.rodata)
+		*(.rodata.*)
+		_etext = .;
+	}
+	.sdata : {
+	 	__global_pointer$ = . + 0x800;
+		*(.sdata)
+		*(.sdata.*)
+		. = ALIGN(0x8);
+	}
+	.data : {
+		*(.data)
+		*(.data.*)
+		CONSTRUCTORS
+		*(.got)
+		*(.got.*)
+		. = ALIGN(0x8);
+		_edata = .;
+
+		*(.sbss)
+		*(.sbss.*)
+		*(.scommon)
+		*(.bss)
+		*(.bss.*)
+		*(COMMON)
+		. = ALIGN(0x8);
+		_ebss = .;
+	}
+	. = ALIGN(0x1000);
+	_end = . ;
+	. = . + 0x10000;
+	_BootStackTop = .;
+	_LogBuf       = .;
+	. = . + 0x100000;
+	_BootScratch  = .;
+	. = _BootStart + 0x400000;
+	_RamdiskStart = .;
+	. = . + 0x03000000;
+	_RamdiskEnd  = .;
+	_dtb_start   = .;
+	. = . + 0x20000;
+	_BootEnd     = .;
+}
+ASSERT(_BootScratch + 0x100000 <= _RamdiskStart,
+    "inetboot overlaps the EFI boot archive");
+ASSERT(_BootEnd <= _BootStart + 0x4000000,
+    "inetboot exceeds the EFI memory reservation");

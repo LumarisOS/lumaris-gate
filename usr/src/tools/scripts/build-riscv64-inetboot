@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+if (( $# != 3 )); then
+	printf 'Usage: %s reference-gate reference-proto-directory build-directory\n' "$0" >&2
+	exit 2
+fi
+
+src=$(cd -- "$(dirname -- "$0")/../.." && pwd -P)
+reference=$(cd -- "$1" && pwd -P)
+proto=$(cd -- "$2" && pwd -P)
+build=$(realpath -m -- "$3")
+revision=3f7cd4cfd46338350ccedfc7356664508a61c688
+image=ghcr.io/n-hys/illumos-build@sha256:bf4da32d8241f88e97a9733528c0acebd4be9ef811d6cfe7a9bb6fe50c10fbe2
+
+if [[ $(git -C "$reference" rev-parse HEAD) != "$revision" ||
+    ! -x "$reference/usr/src/cross/bin/riscv64-solaris2.11-gcc" ||
+    ! -f "$proto/stand/lib/libzfs.a" ]]; then
+	printf 'Prepare the RV64 reference tools and standalone libraries at %s first.\n' "$revision" >&2
+	exit 2
+fi
+
+mkdir -- "$build"
+rsync -rt "$src/psm/stand/boot/riscv64/" "$build/"
+docker run --rm --user "$(id -u):$(id -g)" \
+    -v "$reference:/src:ro" -v "$build:/src/usr/src/psm/stand/boot/riscv64" \
+    -v "$proto:/data/proto/root_riscv64:ro" "$image" \
+    make -C /src/usr/src/psm/stand/boot/riscv64/virt -j "${JOBS:-$(nproc)}" \
+    CODEMGR_WS=/src MACH=riscv64 RELEASE_BUILD= inetboot.bin
