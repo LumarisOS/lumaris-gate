@@ -14,6 +14,9 @@ For the Lumaris AArch64 kernel and QEMU UEFI build, see the
 For the Lumaris RISC-V kernel and QEMU UEFI build, see the
 [RISC-V build notes](./RISCV64-README.md).
 
+For the Lumaris LoongArch64 UEFI bootstrap on QEMU, see the
+[LoongArch64 build notes](./LOONGARCH64-README.md).
+
 ## Contributing
 
 Code changes must be reviewed and tested.  If you'd like to submit a change for
