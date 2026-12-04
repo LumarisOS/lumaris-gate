@@ -1,0 +1,15 @@
+include "thr_uberdata.h"
+
+define	ULWP_SIZE		sizeof (ulwp_t)
+define	UL_STACK_BASE		offsetof (ulwp_t, ul_ustack.ss_sp)
+define	UL_STACK_SIZE		offsetof (ulwp_t, ul_ustack.ss_size)
+define	UL_SIGMASK		offsetof (ulwp_t, ul_sigmask)
+define	UL_VFORK		offsetof (ulwp_t, ul_vfork)
+define	UL_SCHEDCTL		offsetof (ulwp_t, ul_schedctl)
+define	UL_SCHEDCTL_CALLED	offsetof (ulwp_t, ul_schedctl_called)
+define	MASKSET0		MASKSET0
+define	MASKSET1		MASKSET1
+define	MASKSET2		MASKSET2
+define	MASKSET3		MASKSET3
+define	SIG_SETMASK		SIG_SETMASK
+define	SIGSEGV			SIGSEGV

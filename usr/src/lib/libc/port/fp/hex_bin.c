@@ -153,7 +153,7 @@ __hex_to_double(decimal_record *pd, enum fp_direction_type rd, double *px,
 	}
 }
 
-#if defined(__sparc) || defined(__aarch64__)
+#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64)
 
 void
 __hex_to_quadruple(decimal_record *pd, enum fp_direction_type rd, quadruple *px,

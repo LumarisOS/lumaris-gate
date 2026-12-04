@@ -336,11 +336,12 @@ extern double __mul_set(double, double, int *);
 extern double __div_set(double, double, int *);
 extern double __dabs(double *);
 
-#if defined(sparc) || defined(__sparc) || defined(__aarch64__)
+#if defined(sparc) || defined(__sparc) || defined(__aarch64__) || \
+    defined(__loongarch64)
 extern enum fp_direction_type _QgetRD(void);
 #endif
 
-#if defined(__aarch64__)
+#if defined(__aarch64__) || defined(__loongarch64)
 #define	HIWORD		1
 #define	LOWORD		0
 

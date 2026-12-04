@@ -1,7 +1,7 @@
 include ../Makefile.com
 include ../../Makefile.lib.64
 
-install: $(ROOTOBJECTS64) $(ROOTCOMPATLINKS64)
+install: $(ROOTOBJECTS) $(ROOTCOMPATLINKS)
 
 %.o: %.S
 	$(COMPILE.s) -o $@ $<

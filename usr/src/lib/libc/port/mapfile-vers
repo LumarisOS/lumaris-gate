@@ -711,7 +711,7 @@ SYMBOL_VERSION SUNW_1.23 {	# SunOS 5.11 (Solaris 11)
 				};
 
 #XXXARM: This seems weird, but it's where it has been put as of now
-$if _ELF32 || aarch64
+$if _ELF32 || aarch64 || _loongarch
 	dl_iterate_phdr		{
 				  TYPE = FUNCTION;
 				  FILTER = /usr/lib/ld.so.1;
@@ -1096,7 +1096,7 @@ $endif
 
 SYMBOL_VERSION SUNW_1.22 {	# SunOS 5.10 (Solaris 10)
     global:
-$if _ELF32 || aarch64
+$if _ELF32 || aarch64 || _loongarch
 	dladdr		{ TYPE = FUNCTION; FILTER = /usr/lib/ld.so.1; };
 	dladdr1		{ TYPE = FUNCTION; FILTER = /usr/lib/ld.so.1; };
 	dlclose		{ TYPE = FUNCTION; FILTER = /usr/lib/ld.so.1; };
@@ -1988,7 +1988,7 @@ $if lf64
 	_xftw64;
 $endif
 
-$if _sparc || _arm
+$if _sparc || _arm || _loongarch
 	__flt_rounds;
 $endif
 } SUNW_0.9;
@@ -3691,7 +3691,7 @@ $endif
 				  FLAGS = NODIRECT;
 				};
 
-$if _ELF32 || aarch64
+$if _ELF32 || aarch64 || _loongarch
 	_dladdr			{
 				  TYPE = FUNCTION;
 				  FILTER = /usr/lib/ld.so.1;
@@ -3732,7 +3732,7 @@ $if _ELF32 || aarch64
 				  TYPE = FUNCTION;
 				  FILTER = /usr/lib/ld.so.1;
 				};
-$if !aarch64
+$if !aarch64 && !_loongarch
 	_sys_errlist		{
 				  ASSERT = {
 					  BINDING = WEAK;

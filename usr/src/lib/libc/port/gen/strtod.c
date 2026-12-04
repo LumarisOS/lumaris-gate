@@ -69,7 +69,7 @@ strtod_l(const char *cp, char **ptr, locale_t loc)
 		*ptr = (char *)cp;
 	if (form == invalid_form)
 		return (0.0);	/* Shameful kluge for SVID's sake. */
-#if defined(__sparc) || defined(__aarch64__)
+#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64)
 	mr.rd = _QgetRD();
 #elif defined(__i386) || defined(__amd64)
 	mr.rd = __xgetRD();
@@ -106,7 +106,7 @@ strtof_l(const char *cp, char **ptr, locale_t loc)
 		*ptr = (char *)cp;
 	if (form == invalid_form)
 		return (0.0f);
-#if defined(__sparc) || defined(__aarch64__)
+#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64)
 	mr.rd = _QgetRD();
 #elif defined(__i386) || defined(__amd64)
 	mr.rd = __xgetRD();
@@ -143,7 +143,7 @@ strtold_l(const char *cp, char **ptr, locale_t loc)
 		*ptr = (char *)cp;
 	if (form == invalid_form)
 		return (0.0L);
-#if defined(__sparc) || defined(__aarch64__)
+#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64)
 	mr.rd = _QgetRD();
 	if ((int)form < 0)
 		__hex_to_quadruple(&dr, mr.rd, &x, &fs);

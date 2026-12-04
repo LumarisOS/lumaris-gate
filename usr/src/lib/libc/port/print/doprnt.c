@@ -68,7 +68,7 @@ static const char nullstr[] = "(null)";
 static const wchar_t widenullstr[] = L"(null)";
 
 #if defined(__i386) || defined(__amd64) || \
-    defined(__sparcv9) || defined(__aarch64__)
+    defined(__sparcv9) || defined(__aarch64__) || defined(__loongarch64)
 #define	GETQVAL(arg)	(va_arg(arg, long double))
 #else /* !defined(__i386) && !defined(__sparcv9) */
 #define	GETQVAL(arg)	*(va_arg(arg, long double *))
@@ -1207,7 +1207,7 @@ _ndoprnt(const CHAR_T *format, va_list in_args, FILE *iop, int prflag)
 
 				/* establish default precision */
 				if (!(flagword & DOTSEEN))
-#if defined(__sparc) || defined(__aarch64__)
+#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64)
 					prec = HEXFP_QUAD_DIG - 1;
 #elif defined(__i386) || defined(__amd64)
 					prec = HEXFP_EXTENDED_DIG - 1;

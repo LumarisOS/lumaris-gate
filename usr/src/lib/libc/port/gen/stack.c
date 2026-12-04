@@ -97,7 +97,7 @@ stack_violation(int sig, const siginfo_t *sip, const ucontext_t *ucp)
 	 */
 	base = (uintptr_t)ucp->uc_stack.ss_sp;
 	size = ucp->uc_stack.ss_size;
-#if defined(__sparc) || defined(__aarch64__)
+#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64)
 	addr = ucp->uc_mcontext.gregs[REG_SP] + STACK_BIAS;
 #elif defined(__amd64) || defined(__i386)
 	addr = ucp->uc_mcontext.gregs[REG_SP];
@@ -111,7 +111,7 @@ stack_violation(int sig, const siginfo_t *sip, const ucontext_t *ucp)
 	if (addr - (uintptr_t)sip->si_addr < 32)
 		addr = (uintptr_t)sip->si_addr;
 #else
-#error "none of __sparc, __amd64, __i386 is defined"
+#error "unsupported architecture"
 #endif
 	return (!(addr >= base && addr < base + size));
 }

@@ -155,7 +155,7 @@
 #elif defined(__i386)
 #define	FRAME_PTR_REGISTER EBP
 #define	PC_REGISTER EIP
-#elif defined(__aarch64__)
+#elif defined(__aarch64__) || defined(__loongarch64)
 #define	FRAME_PTR_REGISTER REG_FP
 #define	PC_REGISTER REG_PC
 #else
@@ -164,6 +164,7 @@
 
 #define	MAX_LINE 2048 /* arbitrary large value */
 
+#if !defined(__loongarch64)
 static boolean_t
 check_for_sigframe(struct frame *fp, uintptr_t oldctx)
 {
@@ -184,6 +185,18 @@ check_for_sigframe(struct frame *fp, uintptr_t oldctx)
 #else
 #error Unknown platform
 #endif
+}
+#endif
+
+static struct frame *
+context_frame(uintptr_t reg)
+{
+#if defined(__loongarch64)
+	if (reg < sizeof (struct frame))
+		return (NULL);
+	reg -= sizeof (struct frame);
+#endif
+	return ((struct frame *)(reg + STACK_BIAS));
 }
 
 /*
@@ -209,10 +222,7 @@ read_safe(int fd, struct frame *fp, struct frame **savefp, uintptr_t *savepc)
 	 * handle stack bias on sparcv9
 	 */
 
-	if (newfp != 0)
-		newfp += STACK_BIAS;
-
-	*savefp = (struct frame *)newfp;
+	*savefp = newfp != 0 ? context_frame(newfp) : NULL;
 
 	return (0);
 }
@@ -238,9 +248,8 @@ walkcontext(const ucontext_t *uptr, int (*operate_func)(uintptr_t, int, void *),
 	 * stack by one
 	 */
 
-	struct frame *fp = (struct frame *)
-	    ((uintptr_t)uptr->uc_mcontext.gregs[FRAME_PTR_REGISTER] +
-	    STACK_BIAS);
+	struct frame *fp =
+	    context_frame(uptr->uc_mcontext.gregs[FRAME_PTR_REGISTER]);
 
 	/*
 	 * Since we don't write signo to the stack on sparc, we need
@@ -293,6 +302,29 @@ walkcontext(const ucontext_t *uptr, int (*operate_func)(uintptr_t, int, void *),
 		 * detect signals and pass that info to the user stack walker
 		 */
 
+#if defined(__loongarch64)
+		if (oldctx != NULL && (uintptr_t)oldctx > (uintptr_t)savefp &&
+		    (uintptr_t)oldctx - (uintptr_t)savefp == sizeof (la_sigframe_t)) {
+			la_sigframe_t frame;
+			ucontext_t context;
+
+			if (pread(fd, &frame, sizeof (frame), (off_t)savefp) !=
+			    sizeof (frame) || frame.lsf_frame.fr_savpc != -1 ||
+			    frame.lsf_signo <= 0 || frame.lsf_signo >= NSIG ||
+			    pread(fd, &context, sizeof (context), (off_t)oldctx) !=
+			    sizeof (context)) {
+				(void) close(fd);
+				return (-1);
+			}
+			sig = frame.lsf_signo;
+			savefp = context_frame(context.uc_mcontext.gregs[REG_FP]);
+			savepc = context.uc_mcontext.gregs[REG_PC];
+			oldctx = context.uc_link;
+		} else if ((uintptr_t)savefp <= (uintptr_t)fp) {
+			(void) close(fd);
+			return (-1);
+		}
+#else
 		if (oldctx != NULL &&
 		    check_for_sigframe(savefp, (uintptr_t)oldctx)) {
 			/*
@@ -332,14 +364,13 @@ walkcontext(const ucontext_t *uptr, int (*operate_func)(uintptr_t, int, void *),
 			 * this is the special signal frame, so cons up
 			 * the saved fp & pc to pass to user's function
 			 */
-			savefp = (struct frame *)
-			    ((uintptr_t)oldctx->
-			    uc_mcontext.gregs[FRAME_PTR_REGISTER] +
-			    STACK_BIAS);
+			savefp = context_frame(oldctx->
+			    uc_mcontext.gregs[FRAME_PTR_REGISTER]);
 			savepc = oldctx->uc_mcontext.gregs[PC_REGISTER];
 
 			oldctx = oldctx->uc_link; /* handle nested signals */
 		}
+#endif
 
 #if defined(__sparc)
 		/*

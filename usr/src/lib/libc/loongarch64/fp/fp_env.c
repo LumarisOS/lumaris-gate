@@ -8,6 +8,14 @@
 #define	FCSR_FLAGS_MASK		(FCSR_ENABLE_MASK << FCSR_FLAGS_SHIFT)
 
 enum fp_direction_type _QgetRD(void);
+void __fpstart(void);
+
+#pragma weak _fpstart = __fpstart
+void
+__fpstart(void)
+{
+	__asm__ volatile ("movgr2fcsr $fcsr0, $zero" ::: "memory");
+}
 
 #pragma weak _fpgetround = fpgetround
 fp_rnd

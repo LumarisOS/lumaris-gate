@@ -44,7 +44,7 @@ extern int __start_crt_compiler(int argc, char **argv);
 int __longdouble_used = 0;
 #endif
 
-#if defined(__x86) || defined(__aarch64__)
+#if defined(__x86) || defined(__aarch64__) || defined(__loongarch64)
 extern void __fpstart(void);
 #endif
 
@@ -100,7 +100,7 @@ _start_crt(int argc, char **argv, void (*exit_handler)(void))
 		ret = __start_crt_compiler(argc, argv);
 
 	if (ret == 0) {
-#if defined(__x86) || defined(__aarch64__)
+#if defined(__x86) || defined(__aarch64__) || defined(__loongarch64)
 		__fpstart();
 #endif
 #if defined(__i386)		/* Not amd64 */

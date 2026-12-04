@@ -386,7 +386,7 @@ __aconvert(double arg, int ndigits, int *exp, int *sign, char *buf)
 	__qaconvert(&ldarg, ndigits, exp, sign, buf);
 }
 
-#elif defined(__aarch64__)
+#elif defined(__aarch64__) || defined(__loongarch64)
 
 void
 __aconvert(double arg, int ndigits, int *exp, int *sign, char *buf)

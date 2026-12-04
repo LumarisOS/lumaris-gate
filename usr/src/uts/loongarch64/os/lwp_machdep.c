@@ -1,6 +1,7 @@
 #include <sys/brand.h>
 #include <sys/errno.h>
 #include <sys/exec.h>
+#include <sys/frame.h>
 #include <sys/la_cpu.h>
 #include <sys/privregs.h>
 #include <sys/proc.h>
@@ -204,7 +205,11 @@ sendsig(int sig, k_siginfo_t *info, void (*handler)())
 	    !(altstack.ss_flags & (SS_ONSTACK | SS_DISABLE));
 	uintptr_t limit = (uintptr_t)proc->p_as->a_userlimit;
 	uintptr_t top = regs->r_sp;
-	uintptr_t size = SA(sizeof (ucontext_t));
+	uintptr_t size = sizeof (la_sigframe_t) + SA(sizeof (ucontext_t));
+	la_sigframe_t sigframe = {
+		.lsf_frame = { regs->r_fp, -1 },
+		.lsf_signo = sig
+	};
 	ucontext_t context;
 	siginfo_t siginfo = { 0 };
 	siginfo_t *user_info = NULL;
@@ -225,12 +230,14 @@ sendsig(int sig, k_siginfo_t *info, void (*handler)())
 	    (on_altstack && top - size < (uintptr_t)altstack.ss_sp))
 		return (0);
 	sp = top - size;
-	user_context = (ucontext_t *)sp;
+	user_context = (ucontext_t *)(sp + sizeof (sigframe));
 	savecontext(&context, &lwp->lwp_sigoldmask);
-	if (copyout(&context, user_context, sizeof (context)) != 0)
+	if (copyout(&sigframe, (void *)sp, sizeof (sigframe)) != 0 ||
+	    copyout(&context, user_context, sizeof (context)) != 0)
 		return (0);
 	if (info != NULL) {
-		user_info = (siginfo_t *)(sp + SA(sizeof (context)));
+		user_info = (siginfo_t *)((uintptr_t)user_context +
+		    SA(sizeof (context)));
 		bcopy(info, &siginfo, sizeof (*info));
 		if (SI_FROMUSER(info) && !INGLOBALZONE(proc) &&
 		    proc->p_zone->zone_id != info->si_zoneid) {
@@ -260,6 +267,7 @@ sendsig(int sig, k_siginfo_t *info, void (*handler)())
 	lwp->lwp_oldcontext = (uintptr_t)user_context;
 	regs->r_ra = 0;
 	regs->r_sp = sp;
+	regs->r_fp = sp + sizeof (struct frame);
 	regs->r_pc = (uintptr_t)handler;
 	regs->r_a0 = sig;
 	regs->r_a1 = (uintptr_t)user_info;

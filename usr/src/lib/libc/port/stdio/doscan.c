@@ -679,7 +679,7 @@ number(int *chcount, int *flag_eof, int stow, int type, int len, int size,
 				form = invalid_form;
 		}
 		if (stow && (form != invalid_form)) {
-#if defined(__sparc) || defined(__aarch64__)
+#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64)
 			dm.rd = _QgetRD();
 			if (size == 'L') {		/* long double */
 				if ((int)form < 0)

@@ -40,7 +40,7 @@
 #include <floatingpoint.h>
 #include "libc.h"
 
-#if defined(__sparc) || defined(__aarch64__)
+#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64)
 
 int
 __flt_rounds(void)
@@ -54,6 +54,9 @@ __flt_rounds(void)
 
 	case fp_negative:
 		return (3);
+
+	case fp_nearest:
+		break;
 	}
 	return (1);
 }
