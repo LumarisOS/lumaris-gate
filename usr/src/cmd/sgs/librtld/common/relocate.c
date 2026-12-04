@@ -106,6 +106,18 @@ count_reloc(Cache *cache, Cache *_cache, Rt_map *lmp, int flags, Addr addr,
 		if (type == M_R_JMP_SLOT)
 			reloc->r_pltndx = ++pltndx;
 
+#if defined(__loongarch64)
+		if (type == R_LARCH_TLS_DTPMOD64 || type == R_LARCH_TLS_DTPREL64 ||
+		    type == R_LARCH_TLS_TPREL64) {
+			reloc->r_flags = FLG_R_INC;
+			if (flags & RTLD_MEMORY)
+				reloc->r_flags |= FLG_R_UNDO;
+			reloc->r_value = addr;
+			(*data)++;
+			continue;
+		}
+#endif
+
 		/*
 		 * Analyze the case where no relocations are to be applied.
 		 */

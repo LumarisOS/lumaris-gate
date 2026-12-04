@@ -2319,12 +2319,12 @@ dl_iterate_phdr(int (*callback)(struct dl_phdr_info *, size_t, void *),
 					continue;
 #endif
 				/* Prepare the object information structure */
-				ehdr = (Ehdr *) ADDR(lmp);
+				ehdr = ELFHEADER(lmp);
 				info.dlpi_addr = (ehdr->e_type == ET_EXEC) ?
 				    0 : ADDR(lmp);
 				info.dlpi_name = lmp->rt_pathname;
 				info.dlpi_phdr = (Phdr *)
-				    (ADDR(lmp) + ehdr->e_phoff);
+				    ((uintptr_t)ehdr + ehdr->e_phoff);
 				info.dlpi_phnum = ehdr->e_phnum;
 				info.dlpi_adds = cnt_map;
 				info.dlpi_subs = cnt_unmap;

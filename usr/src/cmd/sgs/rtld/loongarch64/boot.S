@@ -6,7 +6,7 @@
 	.p2align 2
 	.globl	_rt_boot
 	.type	_rt_boot, @function
-	.hidden	_rt_boot, _setup, atexit_fini, rtld_loongarch64_self_relocate
+	.hidden	_setup, atexit_fini, rtld_loongarch64_self_relocate
 _rt_boot:
 	.cfi_startproc
 	.cfi_undefined 1

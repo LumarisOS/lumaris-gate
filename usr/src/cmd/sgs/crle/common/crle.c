@@ -260,11 +260,15 @@ main(int argc, char **argv, char **envp)
 	 */
 	if (crle.c_confil == NULL) {
 		crle.c_flags |= CRLE_CONFDEF;
+#if defined(__loongarch64)
+		crle.c_confil = (char *)MSG_ORIG(MSG_PTH_CONFIG);
+#else
 		if (c_class == ELFCLASS32) {
 			crle.c_confil = (char *)MSG_ORIG(MSG_PTH_CONFIG);
 		} else {
 			crle.c_confil = (char *)MSG_ORIG(MSG_PTH_CONFIG_64);
 		}
+#endif
 	}
 
 	/*

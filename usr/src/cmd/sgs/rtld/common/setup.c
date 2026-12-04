@@ -54,6 +54,7 @@
 #include	"_rtld.h"
 #include	"_audit.h"
 #include	"_elf.h"
+#include	"_inline_phdr.h"
 #include	"msg.h"
 
 
@@ -535,28 +536,9 @@ setup(char **envp, auxv_t *auxv, Word _flags, char *_platform, int _syspagsz,
 			int			i;
 			size_t			msize;
 
-			/*
-			 * Using the executables phdr address determine the base
-			 * address of the input file.  NOTE, this assumes the
-			 * program headers and elf header are part of the same
-			 * mapped segment.  Although this has held for many
-			 * years now, it might be more flexible if the kernel
-			 * gave use the ELF headers start address, rather than
-			 * the Program headers.
-			 *
-			 * Determine from the ELF header if we're been called
-			 * from a shared object or dynamic executable.  If the
-			 * latter, then any addresses within the object are used
-			 * as is.  Addresses within shared objects must be added
-			 * to the process's base address.
-			 */
-			if (phdr->p_type == PT_PHDR)
-				ehdr = (Ehdr *)((Addr)phdr - phdr->p_offset);
-			else
-				ehdr = (Ehdr *)((Addr)phdr - sizeof (*ehdr));
+			if ((ehdr = exec_phdr(auxv, phdr, &base)) == NULL)
+				return (0);
 			phsize = ehdr->e_phentsize;
-			if (ehdr->e_type == ET_DYN)
-				base = (Addr)ehdr;
 
 			/*
 			 * Allocate a mapping array to retain mapped segment
@@ -618,6 +600,10 @@ setup(char **envp, auxv_t *auxv, Word _flags, char *_platform, int _syspagsz,
 				pptr = (Phdr *)((ulong_t)pptr + phsize);
 			}
 
+			if (hmpp == NULL) {
+				free(fmpp);
+				return (0);
+			}
 			mpp--;
 			msize = (size_t)(mpp->mr_addr + mpp->mr_msize) -
 			    S_ALIGN((size_t)fmpp->mr_addr, syspagsz);
@@ -625,9 +611,8 @@ setup(char **envp, auxv_t *auxv, Word _flags, char *_platform, int _syspagsz,
 			if ((fdm.fd_nname =
 			    stravl_insert(execname, 0, 0, 0)) == NULL)
 				return (0);
-			if ((mlmp = elf_new_lmp(&lml_main, ALIST_OFF_DATA,
-			    &fdm, (Addr)hmpp->mr_addr, msize,
-			    NULL, NULL, NULL)) == NULL)
+			if ((mlmp = elf_new_exec_lmp(&lml_main, ALIST_OFF_DATA,
+			    &fdm, ehdr, base, msize)) == NULL)
 				return (0);
 
 			MMAPS(mlmp) = fmpp;
@@ -635,7 +620,8 @@ setup(char **envp, auxv_t *auxv, Word _flags, char *_platform, int _syspagsz,
 			PADSTART(mlmp) = (ulong_t)fmpp->mr_addr;
 			PADIMLEN(mlmp) = (ulong_t)fmpp->mr_addr +
 			    (ulong_t)mpp->mr_addr + (ulong_t)mpp->mr_msize;
-		}
+		} else
+			return (0);
 	}
 
 	/*

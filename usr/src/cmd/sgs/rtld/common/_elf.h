@@ -57,6 +57,8 @@ extern	Rt_map	*elf_lazy_load(Rt_map *, Slookup *, uint_t, const char *,
 extern	int	elf_lookup_filtee(Slookup *, Sresult *, uint_t *, uint_t,
 		    int *);
 extern	int	elf_mach_flags_check(Rej_desc *, Ehdr *);
+extern	Rt_map	*elf_new_exec_lmp(Lm_list *, Aliste, Fdesc *, Ehdr *, Addr,
+		    size_t);
 extern	Rt_map	*elf_new_lmp(Lm_list *, Aliste, Fdesc *, Addr, size_t, void *,
 		    Rt_map *, int *);
 extern	Rt_map	*elf_obj_file(Lm_list *, Aliste, Rt_map *, const char *,
@@ -73,6 +75,7 @@ extern	int	elf_reloc_error(Rt_map *, const char *, void *, uint_t);
 extern	int	elf_rtld_load();
 extern	long	elf_static_tls(Rt_map *, Sym *, void *, Word, char *,
 		    ulong_t, long);
+extern	int	elf_static_tls_assign(Rt_map *, void *, Word, const char *);
 extern	Fct	*elf_verify(caddr_t, size_t, Fdesc *, const char *, Rej_desc *);
 extern	int	elf_verify_vers(const char *, Rt_map *, Rt_map *);
 
@@ -93,6 +96,7 @@ typedef struct pltpadinfo {
  * Private data for an ELF file class.
  */
 typedef struct _rt_elf_private {
+	Ehdr		*e_ehdr;
 	void		*e_symtab;	/* symbol table */
 	void		*e_sunwsymtab;	/* symtab augmented with local fcns */
 	uint_t		*e_hash;	/* hash table */
@@ -100,6 +104,9 @@ typedef struct _rt_elf_private {
 	void		*e_reloc;	/* relocation table */
 	uint_t		*e_pltgot;	/* addrs for procedure linkage table */
 	void		*e_jmprel;	/* plt relocations */
+#if defined(__loongarch64)
+	Addr		e_lazy_plt;
+#endif
 	ulong_t		e_sunwsortent;	/* size of sunw[sym|tls]sort entry */
 	uint_t		*e_sunwsymsort;	/* sunwsymtab indices sorted by addr */
 	ulong_t		e_sunwsymsortsz; /* size of sunwsymtab */
@@ -133,6 +140,7 @@ typedef struct _rt_elf_private {
  * Macros for getting to linker ELF private data.
  */
 #define	ELFPRV(X)		((X)->rt_priv)
+#define	ELFHEADER(X)		(((Rt_elfp *)(X)->rt_priv)->e_ehdr)
 #define	SYMTAB(X)		(((Rt_elfp *)(X)->rt_priv)->e_symtab)
 #define	SUNWSYMTAB(X)		(((Rt_elfp *)(X)->rt_priv)->e_sunwsymtab)
 #define	HASH(X)			(((Rt_elfp *)(X)->rt_priv)->e_hash)
@@ -143,6 +151,9 @@ typedef struct _rt_elf_private {
 #define	MOVEENT(X)		(((Rt_elfp *)(X)->rt_priv)->e_moveent)
 #define	MOVETAB(X)		(((Rt_elfp *)(X)->rt_priv)->e_movetab)
 #define	JMPREL(X)		(((Rt_elfp *)(X)->rt_priv)->e_jmprel)
+#if defined(__loongarch64)
+#define	LAZYPLT(X)		(((Rt_elfp *)(X)->rt_priv)->e_lazy_plt)
+#endif
 #define	SUNWSYMSZ(X)		(((Rt_elfp *)(X)->rt_priv)->e_sunwsymsz)
 #define	PTTLS(X)		(((Rt_elfp *)(X)->rt_priv)->e_pttls)
 #define	PTUNWIND(X)		(((Rt_elfp *)(X)->rt_priv)->e_ptunwind)

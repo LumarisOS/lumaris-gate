@@ -60,7 +60,8 @@
 # to these strings is via the MSG_ORIG() macro, and thus no translations are
 # required.
 
-@ MSG_FMT_PROC		"/proc/%d"
+@ MSG_PROC_OBJECT		"/proc/self/object/a.out"
+@ MSG_PROC_STATUS		"/proc/self/status"
 
 @ MSG_ELF_BEGIN		"%s: elf_begin"
 @ MSG_ELF_GETDATA	"%s: elf_getdata"

@@ -1285,6 +1285,10 @@ static const Aud_info aud_info[] = {
 #endif
 	    LML_TFLG_AUD_SYMBIND, 0 },
 
+#if	defined(__loongarch64)
+	{ 0, 0, 0 },
+	{ 0, 0, 0 }
+#else
 #if	defined(__sparcv9)
 	{ MSG_SYM_LAV9PLTENTER,		/* MSG_ORIG(MSG_SYM_LAV9PLTENTER) */
 #elif   defined(__sparc)
@@ -1306,6 +1310,7 @@ static const Aud_info aud_info[] = {
 	{ MSG_SYM_LAPLTEXIT,		/* MSG_ORIG(MSG_SYM_LAPLTEXIT) */
 #endif
 	    LML_TFLG_AUD_PLTEXIT, AF_PLTEXIT }
+#endif
 };
 
 #define	AI_LAVERSION	0
@@ -1323,12 +1328,16 @@ static Addr
 audit_symget(Audit_list *alp, int info, int *in_nfavl)
 {
 	Rt_map		*lmp = alp->al_lmp;
-	const char	*sname = MSG_ORIG(aud_info[info].sname);
+	const char	*sname;
 	uint_t		alflag = aud_info[info].alflag;
 	uint_t		auflag = aud_info[info].auflag;
 	uint_t		binfo;
 	Slookup		sl;
 	Sresult		sr;
+
+	if (aud_info[info].sname == 0)
+		return (0);
+	sname = MSG_ORIG(aud_info[info].sname);
 
 	/*
 	 * Initialize the symbol lookup, and symbol result, data structures.

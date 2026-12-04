@@ -56,6 +56,7 @@ PLAT_i386 =	intel/ia32
 PLAT_amd64 =	intel/amd64
 PLAT_sparc =	sparc
 PLAT_aarch64 =	aarch64
+PLAT_loongarch64 = loongarch64
 PLAT = $(PLAT_$(BASEPLAT))
 
 # DTrace needs an executable data segment.

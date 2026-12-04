@@ -25,7 +25,8 @@
 
 include		$(SRC)/cmd/sgs/Makefile.com
 
-EXTRASUBDIRS =	mdbmod
-
 include		$(SRC)/Makefile.master
+
+$(NOT_LOONGARCH64_BLD)EXTRASUBDIRS =	mdbmod
+
 include		$(SRC)/cmd/sgs/Makefile.sub

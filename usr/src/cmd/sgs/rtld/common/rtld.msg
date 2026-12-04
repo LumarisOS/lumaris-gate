@@ -91,6 +91,8 @@
 			 offset size (%d bytes) is not supported"
 @ MSG_REL_BADTLS	"relocation error: %s: file %s: symbol %s: \
 			 file contains insufficient TLS support information"
+@ MSG_REL_BADRELA	"relocation error: file %s: invalid RELA table"
+@ MSG_REL_BADTYPE	"relocation error: file %s: unsupported relocation %s"
 
 # System call messages.
 

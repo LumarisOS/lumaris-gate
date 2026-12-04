@@ -62,10 +62,9 @@ update_sym(Cache *cache, Cache *_cache, Addr edata, Half endx, Addr addr)
 	for (cnt = 0; cnt < symn; cnt++, syms++) {
 		char	*name = strs + syms->st_name;
 
-		if (addr) {
-			if (syms->st_value)
-				syms->st_value += addr;
-		}
+		if (addr && syms->st_value && syms->st_shndx != SHN_ABS &&
+		    ELF_ST_TYPE(syms->st_info) != STT_TLS)
+			syms->st_value += addr;
 
 		if ((name[0] != '_') || (name[1] != 'e'))
 			continue;

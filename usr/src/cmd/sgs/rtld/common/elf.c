@@ -462,7 +462,7 @@ static Addr
 elf_entry_point(void)
 {
 	Rt_map	*lmp = lml_main.lm_head;
-	Ehdr	*ehdr = (Ehdr *)ADDR(lmp);
+	Ehdr	*ehdr = ELFHEADER(lmp);
 	Addr	addr = (Addr)(ehdr->e_entry);
 
 	if ((FLAGS(lmp) & FLG_RT_FIXED) == 0)
@@ -1622,33 +1622,23 @@ elf_find_sym(Slookup *slp, Sresult *srp, uint_t *binfo, int *in_nfavl)
  * Create a new Rt_map structure for an ELF object and initialize
  * all values.
  */
-Rt_map *
-elf_new_lmp(Lm_list *lml, Aliste lmco, Fdesc *fdp, Addr addr, size_t msize,
-    void *odyn, Rt_map *clmp, int *in_nfavl)
+static Rt_map *
+elf_new_lmp_impl(Lm_list *lml, Aliste lmco, Fdesc *fdp, Ehdr *ehdr, Addr base,
+    size_t msize, void *odyn, Rt_map *clmp, int *in_nfavl)
 {
 	const char	*name = fdp->fd_nname;
 	Rt_map		*lmp;
-	Ehdr		*ehdr = (Ehdr *)addr;
 	Phdr		*phdr, *tphdr = NULL, *dphdr = NULL, *uphdr = NULL;
 	Dyn		*dyn = (Dyn *)odyn;
 	Cap		*cap = NULL;
 	int		ndx;
-	Addr		base, fltr = 0, audit = 0, cfile = 0, crle = 0;
+	Addr		fltr = 0, audit = 0, cfile = 0, crle = 0;
 	Xword		rpath = 0;
 	size_t		lmsz, rtsz, epsz, dynsz = 0;
 	uint_t		dyncnt = 0;
 
-	DBG_CALL(Dbg_file_elf(lml, name, addr, msize, lml->lm_lmidstr, lmco));
-
-	/*
-	 * If this is a shared object, the base address of the shared object is
-	 * added to all address values defined within the object.  Otherwise, if
-	 * this is an executable, all object addresses are used as is.
-	 */
-	if (ehdr->e_type == ET_EXEC)
-		base = 0;
-	else
-		base = addr;
+	DBG_CALL(Dbg_file_elf(lml, name, (Addr)ehdr, msize, lml->lm_lmidstr,
+	    lmco));
 
 	/*
 	 * Traverse the program header table, picking off required items.  This
@@ -1707,7 +1697,8 @@ elf_new_lmp(Lm_list *lml, Aliste lmco, Fdesc *fdp, Addr addr, size_t msize,
 	 * All fields not filled in were set to 0 by calloc.
 	 */
 	NAME(lmp) = (char *)name;
-	ADDR(lmp) = addr;
+	ADDR(lmp) = ehdr->e_type == ET_EXEC ? (Addr)ehdr : base;
+	ELFHEADER(lmp) = ehdr;
 	MSIZE(lmp) = msize;
 	SYMINTP(lmp) = elf_find_sym;
 	FCT(lmp) = &elf_fct;
@@ -2350,11 +2341,30 @@ elf_new_lmp(Lm_list *lml, Aliste lmco, Fdesc *fdp, Addr addr, size_t msize,
 	 * Start the system loading in the ELF information we'll be processing.
 	 */
 	if (REL(lmp)) {
-		(void) madvise((void *)ADDR(lmp), (uintptr_t)REL(lmp) +
-		    (uintptr_t)RELSZ(lmp) - (uintptr_t)ADDR(lmp),
+		(void) madvise(ehdr, (uintptr_t)REL(lmp) +
+		    (uintptr_t)RELSZ(lmp) - (uintptr_t)ehdr,
 		    MADV_WILLNEED);
 	}
 	return (lmp);
+}
+
+Rt_map *
+elf_new_exec_lmp(Lm_list *lml, Aliste lmco, Fdesc *fdp, Ehdr *ehdr, Addr base,
+    size_t msize)
+{
+	return (elf_new_lmp_impl(lml, lmco, fdp, ehdr, base, msize, NULL, NULL,
+	    NULL));
+}
+
+Rt_map *
+elf_new_lmp(Lm_list *lml, Aliste lmco, Fdesc *fdp, Addr addr, size_t msize,
+    void *odyn, Rt_map *clmp, int *in_nfavl)
+{
+	Ehdr *ehdr = (Ehdr *)addr;
+	Addr base = ehdr->e_type == ET_EXEC ? 0 : addr;
+
+	return (elf_new_lmp_impl(lml, lmco, fdp, ehdr, base, msize, odyn, clmp,
+	    in_nfavl));
 }
 
 /*
@@ -2470,6 +2480,8 @@ elf_dladdr(ulong_t addr, Rt_map *lmp, Dl_info *dlip, void **info, int flags)
 	uint_t		*dynaddr_ndx;
 	uint_t		dynaddr_n = 0;
 	ulong_t		value;
+
+	dlip->dli_fbase = ELFHEADER(lmp);
 
 	/*
 	 * If SUNWSYMTAB() is non-NULL, then it sees a special version of
@@ -2649,7 +2661,7 @@ elf_dladdr(ulong_t addr, Rt_map *lmp, Dl_info *dlip, void **info, int flags)
 		}
 
 		dlip->dli_sname = MSG_ORIG(MSG_SYM_START);
-		dlip->dli_saddr = (void *) ADDR(lmp);
+		dlip->dli_saddr = ELFHEADER(lmp);
 	}
 }
 
@@ -2893,12 +2905,8 @@ elf_reloc_bad(Rt_map *lmp, void *rel, Word rtype, ulong_t roffset,
 	Dbg_reloc_error(lml, ELF_DBG_RTLD, M_MACH, M_REL_SHT_TYPE, rel, name);
 }
 
-/*
- * Resolve a static TLS relocation.
- */
-long
-elf_static_tls(Rt_map *lmp, Sym *sym, void *rel, Word rtype, char *name,
-    ulong_t roffset, long value)
+int
+elf_static_tls_assign(Rt_map *lmp, void *rel, Word rtype, const char *name)
 {
 	Lm_list	*lml = LIST(lmp);
 
@@ -2924,10 +2932,12 @@ elf_static_tls(Rt_map *lmp, Sym *sym, void *rel, Word rtype, char *name,
 	 * non-deletable.
 	 */
 	if (HASSTATTLS(lmp) == 0) {
-		FLAGS1(lmp) |= FL1_RT_TLSSTAT;
-		MODE(lmp) |= RTLD_NODELETE;
+		uint_t flags = FLAGS1(lmp);
+
+		FLAGS1(lmp) = flags | FL1_RT_TLSSTAT;
 
 		if (tls_assign(lml, lmp, PTTLS(lmp)) == 0) {
+			FLAGS1(lmp) = flags;
 			DBG_CALL(Dbg_reloc_in(lml, ELF_DBG_RTLD, M_MACH,
 			    M_REL_SHT_TYPE, rel, NULL, 0, name));
 			eprintf(lml, ERR_FATAL, MSG_INTL(MSG_REL_BADTLS),
@@ -2935,7 +2945,20 @@ elf_static_tls(Rt_map *lmp, Sym *sym, void *rel, Word rtype, char *name,
 			    name ? demangle(name) : MSG_INTL(MSG_STR_UNKNOWN));
 			return (0);
 		}
+		MODE(lmp) |= RTLD_NODELETE;
 	}
+	return (1);
+}
+
+/*
+ * Resolve a static TLS relocation.
+ */
+long
+elf_static_tls(Rt_map *lmp, Sym *sym, void *rel, Word rtype, char *name,
+    ulong_t roffset, long value)
+{
+	if (!elf_static_tls_assign(lmp, rel, rtype, name))
+		return (0);
 
 	/*
 	 * Typically, a static TLS offset is maintained as a symbols value.

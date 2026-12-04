@@ -27,7 +27,7 @@
  */
 
 #include	<sys/param.h>
-#include	<sys/procfs.h>
+#include	<procfs.h>
 #include	<fcntl.h>
 #include	<stdio.h>
 #include	<libelf.h>
@@ -66,7 +66,7 @@ cleanup(Elf *ielf, Elf *oelf, Elf *melf, Cache *icache, Cache *mcache,
 		(void) elf_end(oelf);
 	if (melf)
 		(void) elf_end(melf);
-	if (fd)
+	if (fd >= 0)
 		(void) close(fd);
 	if (opath)
 		(void) unlink(opath);
@@ -156,41 +156,25 @@ rt_dldump(Rt_map *lmp, const char *opath, int flags, Addr addr)
 	Shdr		*shdr;
 	Elf_Data	*data;
 	Half		endx = 1;
-	int		fd = 0, err, num;
+	int		fd, err, num;
 	size_t		shstr_size = 1, shndx;
 	Addr		edata;
 	char		*shstr, *_shstr, *ipath = NAME(lmp);
-	prstatus_t	*status = 0, _status;
+	pstatus_t	*status = 0, _status;
 	Lm_list		*lml = LIST(lmp);
 	Alist		*nodirect = 0;
 
 	if (lmp == lml_main.lm_head) {
-		char	proc[16];
-		int	pfd;
-
-		/*
-		 * Get a /proc descriptor.
-		 */
-		(void) snprintf(proc, 16, MSG_ORIG(MSG_FMT_PROC),
-		    (int)getpid());
-		if ((pfd = open(proc, O_RDONLY)) == -1) {
-			err = errno;
-			eprintf(lml, ERR_FATAL, MSG_INTL(MSG_SYS_OPEN), proc,
-			    strerror(err));
-			return (1);
-		}
-
 		/*
 		 * If we've been asked to process the dynamic executable we
 		 * might not know its full path (this is prior to realpath()
 		 * processing becoming default), and thus use /proc to obtain a
 		 * file descriptor of the input file.
 		 */
-		if ((fd = ioctl(pfd, PIOCOPENM, (void *)0)) == -1) {
+		if ((fd = open(MSG_ORIG(MSG_PROC_OBJECT), O_RDONLY)) == -1) {
 			err = errno;
 			eprintf(lml, ERR_FATAL, MSG_INTL(MSG_SYS_PROC), ipath,
 			    strerror(err));
-			(void) close(pfd);
 			return (1);
 		}
 
@@ -202,19 +186,29 @@ rt_dldump(Rt_map *lmp, const char *opath, int flags, Addr addr)
 		 * reference to the malloc'ed area we're not going to get a
 		 * useful image.
 		 */
-		if (!(flags & RTLD_NOHEAP)) {
-			if (ioctl(pfd, PIOCSTATUS, (void *)&_status) == -1) {
+		if ((flags & (RTLD_MEMORY | RTLD_NOHEAP)) == RTLD_MEMORY) {
+			int pfd = open(MSG_ORIG(MSG_PROC_STATUS), O_RDONLY);
+			ssize_t nread;
+
+			if (pfd != -1) {
+				do {
+					nread = read(pfd, &_status, sizeof (_status));
+				} while (nread < 0 && errno == EINTR);
+				err = nread < 0 ? errno : EIO;
+				(void) close(pfd);
+			} else {
+				nread = -1;
 				err = errno;
+			}
+			if (nread != (ssize_t)sizeof (_status)) {
 				eprintf(lml, ERR_FATAL, MSG_INTL(MSG_SYS_PROC),
 				    ipath, strerror(err));
 				(void) close(fd);
-				(void) close(pfd);
 				return (1);
 			}
-			if ((flags & RTLD_MEMORY) && _status.pr_brksize)
+			if (_status.pr_brksize)
 				status = &_status;
 		}
-		(void) close(pfd);
 	} else {
 		/*
 		 * Open the specified file.
@@ -536,6 +530,8 @@ rt_dldump(Rt_map *lmp, const char *opath, int flags, Addr addr)
 		cleanup(ielf, oelf, melf, icache, mcache, fd, opath);
 		return (1);
 	}
+	oehdr->e_ident[EI_OSABI] = iehdr->e_ident[EI_OSABI];
+	oehdr->e_ident[EI_ABIVERSION] = iehdr->e_ident[EI_ABIVERSION];
 	oehdr->e_machine = iehdr->e_machine;
 	oehdr->e_flags = iehdr->e_flags;
 	oehdr->e_type = ET_EXEC;
@@ -663,7 +659,7 @@ rt_dldump(Rt_map *lmp, const char *opath, int flags, Addr addr)
 			/*
 			 * Assign the heap to the appropriate memory offset.
 			 */
-			data->d_buf = status->pr_brkbase;
+			data->d_buf = (void *)status->pr_brkbase;
 			data->d_type = ELF_T_BYTE;
 			data->d_size = (size_t)status->pr_brksize;
 			data->d_off = 0;

@@ -86,7 +86,7 @@ $elif _sparc && _ELF32
 				  SIZE = 44;
 $elif _sparc && _ELF64
 				  SIZE = 80;
-$elif _arm && _ELF64
+$elif (_arm || _loongarch) && _ELF64
 				  SIZE = 80;
 $else
 $error Unknown platform
@@ -183,6 +183,8 @@ $elif _sparc
 				  SIZE = addrsize[176];
 $elif _arm
 				  SIZE = addrsize[2090];
+$elif _loongarch
+				  SIZE = addrsize[248];
 $else
 $error Unknown architecture
 $endif
