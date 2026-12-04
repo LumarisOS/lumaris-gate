@@ -6,10 +6,10 @@ enters Gate `main()` on CPU0 with the required `genunix` objects linked in.
 The Gate kernel loads startup modules and launches a PLV3 PID 1 test
 program from an HSFS, UFS, or ZFS root. HSFS can use the EFI archive
 as a ramdisk. VirtIO disks can supply HSFS, UFS, or a ZFS boot dataset.
-The test covers native system calls, ELF interpreter entry, and serial
-console input and output. Production userland and authenticated login
-remain pending. The bootstrap also tests secondary CPU wakeup and remote
-IPIs. Gate scheduling currently runs on CPU0.
+The test covers native system calls, ELF interpreter entry, serial
+console input and output, and cross-process Doors RPC. Production
+userland and authenticated login remain pending. The bootstrap also tests
+secondary CPU wakeup and remote IPIs. Gate scheduling currently runs on CPU0.
 
 ## Build and Run
 
@@ -53,7 +53,8 @@ make -C usr/src/uts/loongvirt/unix OUT="$out" gate-modules gate-main-link gate-i
 `gate-modules` writes LoongArch ELF `ET_REL` modules and driver configuration
 under `$out/kernel`. These include the Gate dispatcher class, VFS and
 pseudo filesystems, ELF execution module, STREAMS console drivers and
-VirtIO block stack. Strong imports must be provided by the primary kernel
+VirtIO block stack, as well as the loadable `sys/doorfs` syscall module.
+Strong imports must be provided by the primary kernel
 or a built direct dependency. At boot, the runtime module loader reads
 the modules from the archive and then from the mounted root. The LoongArch
 `procfs` build excludes legacy ioctls and old pagedata reads.
@@ -62,8 +63,9 @@ the modules from the archive and then from the mounted root. The LoongArch
 
 With `xorriso` installed, prepare a Rock Ridge boot archive and a separate
 HSFS disk. Run the commands from the Gate source root after building the
-kernel and probes. The disk alone supplies the PID 1 probe and its two
-ELF files. Verbose boot lets the runner check the actual root device.
+kernel and probes. The disk supplies the PID 1 probe, its interpreter and
+the ELF test executables. Verbose boot lets the runner check the actual
+root device.
 
 ```sh
 fixture=$(mktemp -d)
@@ -100,7 +102,9 @@ set boothowto = 0x2000
 EOF
 cp -a "$archive" "$disk"
 install "$out/gate-init-probe" "$disk/sbin/init"
-install "$out/gate-exec-probe" "$out/gate-interp-probe" "$disk/sbin/"
+install "$out/gate-exec-probe" "$out/gate-exec-phdr-probe" \
+    "$out/gate-exec-link-base-probe" "$out/gate-execfd-probe" \
+    "$out/gate-interp-probe" "$disk/sbin/"
 xorriso -as mkisofs -R -o "$fixture/boot_archive" "$archive"
 xorriso -as mkisofs -R -o "$fixture/root.iso" "$disk"
 cp "$out/esp.img" "$fixture/gate-esp.img"
@@ -111,8 +115,21 @@ QEMU_ROOT_DISK="$fixture/root.iso" usr/src/tools/scripts/run-loongarch64-qemu \
 ```
 
 The test checks HSFS on the VirtIO `blkdev` child, serial input and output
-through `/dev/console`, the six startup mounts and writable tmpfs, and entry
-into the probe ELF interpreter. The VirtIO setup uses coherent direct DMA
+through `/dev/console`, the six startup mounts and writable tmpfs, and
+entry into the probe ELF interpreter. It checks `AT_PHDR` for three PIEs
+with implicit headers, explicit `PT_PHDR`, and implicit headers at a
+nonzero link address. It then exercises
+`AT_EXECFD` and `mmapobj(2)` for the `ET_DYN` executable whose load segment
+omits them. The Doors test publishes a private door via `namefs`, then a
+separate process drops to non-root credentials, opens the door by path,
+and makes two request/reply calls to the server LWP. This exercises
+the LoongArch `door_return` stack handoff and server depletion upcall.
+Both HSFS variants also exercise `makecontext` with eight register and
+two stack arguments and return through `uc_link`; `vfork` child exit,
+`vforkx` child `execve` and preservation of the signal mask; and nested
+signal stack walking on the normal and alternate stacks. The non-root
+`execve` and console session checks do not perform account login.
+The VirtIO setup uses coherent direct DMA
 with a 2 MiB boot-reserved pool and a fixed PCI interrupt. The root image
 is opened read-only by QEMU. The ramdisk variant puts the same probes and
 modules in the EFI archive, omits the `rootfs` and `rootdev` overrides, and
@@ -376,9 +393,35 @@ and `a0`/`a1` return results on success. The kernel and modules use LP64S.
 The PLV3 probes exercise LP64D and verify `execve`, the interpreter's initial
 stack and auxiliary vector, and floating-point context restoration.
 
-The next login milestone requires a native `loongarch64-illumos-gcc`
-toolchain, libc syscall entry stubs, the ELF identification and dynamic
-linker contract, and production `ld.so.1`. A real root image must supply
-Gate `init`, SMF and serial login service configuration. Use a writable
-root for service state and exercise the normal serial TTY setup. After
-authenticating, run `uname -p`, `psrinfo`, `mount -p`, and `svcs -xv`.
+### Authenticated serial login (pending)
+
+The probes use Gate startup and syscall code, but their PID 1 and
+interpreter are test binaries, not `/sbin/init` and `ld.so.1` from a
+production userland build. The Doors test does not start SMF or authenticate
+a user.
+
+Use a `loongarch64-illumos-gcc` target toolchain and the Gate link-editor
+to build libc, CRT objects and the production runtime linker. LP64D Object
+ABI v1 uses ELF `e_flags=0x43` and `/lib/ld.so.1` as `PT_INTERP`.
+The build stages `libc.so.1` and `ld.so.1` in `/lib`, compatibility links
+in `/usr/lib`, and CRT objects in `/usr/lib`. It builds `libc_pic.a` for
+the runtime linker in the workspace without installing it. The optional
+`ld.so` MDB module is not built for LoongArch64.
+Do not substitute the freestanding probe compiler path or its ELF fixtures
+for the production build.
+
+The Gate link-editor has been tested with traditional GD, LD and IE TLS
+relocations, including partial linking. DTrace `-G` has been tested with
+ordinary calls, tail calls and is-enabled probes and emits a linkable DOF
+object. This tests link-time rewriting, not kernel USDT activation. The
+production runtime linker still needs guest tests for PLT binding and TLS;
+thread cancellation still needs runtime tests for unwinding and cleanup.
+
+On a writable root, boot the real `/sbin/init` with `/etc/inittab`,
+`svc.startd`, `svc.configd` and the `system/console-login` service, so the
+console uses `ttymon` and `/usr/bin/login` with the installed PAM and account
+configuration. Run the QEMU script without `--test-gate` for an interactive
+console. Verify that an incorrect password does not yield a shell; then
+log in as a test account and run `id`, `uname -p`, `psrinfo`, `mount -p`,
+and `svcs -xv`. Require both the expected account identity and successful
+execution of the native commands before reporting a working login.
