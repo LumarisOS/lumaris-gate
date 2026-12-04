@@ -62,7 +62,7 @@ typedef	auxv_t		aux_entry_t;
 #define	USR_LIB_RTLD	"/usr/lib/amd64/ld.so.1"
 #endif
 
-#if defined(__aarch64__) || defined(__riscv)
+#if defined(__aarch64__) || defined(__riscv) || defined(__loongarch64)
 #define	USR_LIB_RTLD	"/usr/lib/ld.so.1"
 #endif
 

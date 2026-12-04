@@ -63,7 +63,6 @@
 #include <sys/machelf.h>
 #include <sys/shm_impl.h>
 #include <sys/archsystm.h>
-#include <sys/fasttrap.h>
 #include <sys/brand.h>
 #include "elf_impl.h"
 #include <sys/sdt.h>
@@ -71,6 +70,12 @@
 #include <sys/random.h>
 
 #include <core_shstrtab.h>
+
+#if defined(__loongarch64)
+#include <sys/la_reloc.h>
+#else
+#include <sys/fasttrap.h>
+#endif
 
 #if defined(__x86)
 #include <sys/comm_page_util.h>
@@ -91,6 +96,7 @@ static int getelfphdr(vnode_t *, cred_t *, const Ehdr *, uint_t, caddr_t *,
 static int getelfshdr(vnode_t *, cred_t *, const Ehdr *, uint_t, uint_t,
     caddr_t *, size_t *, caddr_t *, size_t *);
 static size_t elfsize(const Ehdr *, uint_t, const caddr_t, uintptr_t *);
+static boolean_t elf_phdr_in_load(const Ehdr *, uint_t, const Phdr *);
 static int mapelfexec(vnode_t *, Ehdr *, uint_t, caddr_t, Phdr **, Phdr **,
     Phdr **, Phdr **, Phdr *, caddr_t *, caddr_t *, intptr_t *, uintptr_t *,
     size_t, size_t *, size_t *);
@@ -115,6 +121,7 @@ size_t elf_shstrtab_max = 100 * 1024;
 static int
 dtrace_safe_phdr(Phdr *phdrp, struct uarg *args, uintptr_t base)
 {
+#if defined(PT_SUNWDTRACE_SIZE)
 	ASSERT(phdrp->p_type == PT_SUNWDTRACE);
 
 	/*
@@ -136,6 +143,12 @@ dtrace_safe_phdr(Phdr *phdrp, struct uarg *args, uintptr_t base)
 #endif
 
 	return (0);
+#else
+	(void) phdrp;
+	(void) args;
+	(void) base;
+	return (-1);
+#endif
 }
 
 static int
@@ -294,6 +307,7 @@ elfexec(vnode_t *vp, execa_t *uap, uarg_t *args, intpdata_t *idatap,
 	size_t		i;
 	Phdr		*phdrp;
 	Phdr		*dataphdrp = NULL;
+	Phdr		*firstload = NULL;
 	Phdr		*dtrphdr;
 	Phdr		*capphdr = NULL;
 	Cap		*cap = NULL;
@@ -416,6 +430,8 @@ elfexec(vnode_t *vp, execa_t *uap, uarg_t *args, intpdata_t *idatap,
 				args->stk_prot |= PROT_EXEC;
 			break;
 		case PT_LOAD:
+			if (firstload == NULL)
+				firstload = phdrp;
 			dataphdrp = phdrp;
 			break;
 		case PT_SUNWCAP:
@@ -427,6 +443,9 @@ elfexec(vnode_t *vp, execa_t *uap, uarg_t *args, intpdata_t *idatap,
 		}
 		phdrp = (Phdr *)((caddr_t)phdrp + hsize);
 	}
+	if (hasintp && firstload != NULL &&
+	    elf_phdr_in_load(ehdrp, nphdrs, firstload))
+		hasu = 1;
 
 	if (ehdrp->e_type != ET_EXEC) {
 		dataphdrp = NULL;
@@ -469,8 +488,8 @@ elfexec(vnode_t *vp, execa_t *uap, uarg_t *args, intpdata_t *idatap,
 		 */
 		if (hasintp && hasu) {
 			/*
-			 * Has PT_INTERP & PT_PHDR - the auxvectors that
-			 * will be built are:
+			 * Has PT_INTERP and a mapped program header table.
+			 * The auxvectors that will be built are:
 			 *
 			 *	AT_PHDR
 			 *	AT_PHENT
@@ -483,7 +502,7 @@ elfexec(vnode_t *vp, execa_t *uap, uarg_t *args, intpdata_t *idatap,
 			args->auxsize = (10 + 5) * sizeof (aux_entry_t);
 		} else if (hasintp) {
 			/*
-			 * Has PT_INTERP but no PT_PHDR
+			 * Has PT_INTERP but no mapped program header table.
 			 *
 			 *	AT_EXECFD
 			 *	AT_LDDATA
@@ -1326,6 +1345,15 @@ elfreadhdr(vnode_t *vp, cred_t *credp, Ehdr *ehdrp, uint_t *nphdrs,
 	return (0);
 }
 
+static boolean_t
+elf_phdr_in_load(const Ehdr *ehdr, uint_t nphdrs, const Phdr *load)
+{
+	return (load->p_offset == 0 && (load->p_flags & PF_R) != 0 &&
+	    ehdr->e_phoff == sizeof (*ehdr) &&
+	    load->p_filesz >= ehdr->e_phoff &&
+	    (size_t)nphdrs * ehdr->e_phentsize <= load->p_filesz - ehdr->e_phoff);
+}
+
 static int
 mapelfexec(
 	vnode_t *vp,
@@ -1393,6 +1421,14 @@ mapelfexec(
 	for (i = nphdrs; i > 0; i--) {
 		switch (phdr->p_type) {
 		case PT_LOAD:
+			if (!ptload && *intphdr != NULL && uphdr != NULL &&
+			    *uphdr == NULL && elf_phdr_in_load(ehdr, nphdrs, phdr)) {
+				Phdr *cons = kmem_zalloc(sizeof (Phdr), KM_SLEEP);
+
+				cons->p_type = PT_PHDR;
+				cons->p_vaddr = phdr->p_vaddr + ehdr->e_phoff;
+				*uphdr = cons;
+			}
 			ptload = B_TRUE;
 			prot = PROT_USER;
 			if (phdr->p_flags & PF_R)
@@ -1403,34 +1439,6 @@ mapelfexec(
 				prot |= PROT_EXEC;
 
 			addr = (caddr_t)((uintptr_t)phdr->p_vaddr + *voffset);
-
-			if (*intphdr != NULL && uphdr != NULL &&
-			    *uphdr == NULL) {
-				/*
-				 * The PT_PHDR program header is, strictly
-				 * speaking, optional.  If we find that this
-				 * is missing, we will determine the location
-				 * of the program headers based on the address
-				 * of the lowest PT_LOAD segment (namely, this
-				 * one):  we subtract the p_offset to get to
-				 * the ELF header and then add back the program
-				 * header offset to get to the program headers.
-				 * We then cons up a Phdr that corresponds to
-				 * the (missing) PT_PHDR, setting the flags
-				 * to 0 to denote that this is artificial and
-				 * should (must) be freed by the caller.
-				 */
-				Phdr *cons;
-
-				cons = kmem_zalloc(sizeof (Phdr), KM_SLEEP);
-
-				cons->p_flags = 0;
-				cons->p_type = PT_PHDR;
-				cons->p_vaddr = ((uintptr_t)addr -
-				    phdr->p_offset) + ehdr->e_phoff;
-
-				*uphdr = cons;
-			}
 
 			/*
 			 * The ELF spec dictates that p_filesz may not be
@@ -2193,6 +2201,10 @@ top:
 #elif defined(__riscv) && __riscv_xlen == 64
 	ehdr->e_ident[EI_DATA] = ELFDATA2LSB;
 	ehdr->e_machine = EM_RISCV;
+#elif defined(__loongarch64)
+	ehdr->e_ident[EI_DATA] = ELFDATA2LSB;
+	ehdr->e_machine = EM_LOONGARCH;
+	ehdr->e_flags = EF_LARCH_OBJABI_V1 | EF_LARCH_ABI_SOFT_FLOAT;
 #else
 #error "no recognized 64-bit machine type is defined"
 #endif
