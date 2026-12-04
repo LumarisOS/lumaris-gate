@@ -34,7 +34,6 @@
 #include <sys/memlist.h>
 #include <sys/memlist_impl.h>
 #include <sys/sysmacros.h>
-#include <sys/systm.h>
 #include <sys/kmem.h>
 
 /*
@@ -99,7 +98,7 @@ xmemlist_get_one(memlist_pool_t *mpp)
 	MEMLP_UNLOCK(mpp);
 
 	if (mlp != NULL)
-		bzero(mlp, sizeof (*mlp));
+		*mlp = (struct memlist){ 0 };
 
 	return (mlp);
 }

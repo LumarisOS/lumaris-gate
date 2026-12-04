@@ -44,6 +44,7 @@ extern "C" {
  */
 #define	ASY_BUS_PCI	(0)
 #define	ASY_BUS_ISA	(1)
+#define	ASY_BUS_MMIO	(2)
 #define	ASY_BUS_UNKNOWN	(-1)
 
 #define	ASY_MINOR_LEN	(40)

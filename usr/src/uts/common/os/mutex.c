@@ -220,8 +220,10 @@
 #include <sys/cpu.h>
 #include <sys/stack.h>
 #include <sys/archsystm.h>
+#if !defined(__loongarch__)
 #include <sys/machsystm.h>
 #include <sys/x_call.h>
+#endif
 
 /*
  * The sobj_ops vector exports a set of functions needed when a thread

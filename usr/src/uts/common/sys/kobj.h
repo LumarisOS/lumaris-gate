@@ -140,6 +140,8 @@ struct kobj_mem {
 };
 
 struct _buf {
+	int		 (*_read)(struct _buf *, char *, uint_t, uint_t);
+	uint_t		 _raw_size;
 	intptr_t	 _fd;
 	char		*_ptr;
 	char		*_base;
@@ -214,7 +216,7 @@ extern void do_hotinlines(struct module *);
 extern int kobj_filbuf(struct _buf *);
 extern void kobj_sync(void);
 #if defined(__i386) || defined(__sparc) || defined(__amd64) || \
-    defined(__aarch64__) || defined(__riscv)
+    defined(__aarch64__) || defined(__riscv) || defined(__loongarch64)
 extern void kobj_vmem_init(vmem_t **, vmem_t **);
 #else
 #error "ISA not supported"

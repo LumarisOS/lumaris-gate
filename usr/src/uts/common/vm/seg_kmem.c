@@ -874,6 +874,11 @@ segkmem_xalloc(vmem_t *vmp, void *inaddr, size_t size, int vmflag, uint_t attr,
 	caddr_t addr = inaddr;
 	pgcnt_t npages = btopr(size);
 	int allocflag;
+	uint_t prot = PROT_READ | PROT_WRITE;
+
+#if !defined(__loongarch__)
+	prot |= PROT_EXEC;
+#endif
 
 	if (inaddr == NULL && (addr = vmem_alloc(vmp, size, vmflag)) == NULL)
 		return (NULL);
@@ -923,8 +928,7 @@ segkmem_xalloc(vmem_t *vmp, void *inaddr, size_t size, int vmflag, uint_t attr,
 		ASSERT(PAGE_EXCL(pp));
 		page_io_unlock(pp);
 		hat_memload(kas.a_hat, (caddr_t)(uintptr_t)pp->p_offset, pp,
-		    (PROT_ALL & ~PROT_USER) | HAT_NOSYNC | attr,
-		    HAT_LOAD_LOCK | allocflag);
+		    prot | HAT_NOSYNC | attr, HAT_LOAD_LOCK | allocflag);
 		pp->p_lckcnt = 1;
 #if defined(__x86) || defined(__aarch64__)
 		page_downgrade(pp);
@@ -949,7 +953,7 @@ segkmem_alloc_vn(vmem_t *vmp, size_t size, int vmflag, struct vnode *vp)
 
 	if (kvseg.s_base == NULL) {
 #ifndef __sparc
-		if (bootops->bsys_alloc == NULL)
+		if (bootops == NULL || bootops->bsys_alloc == NULL)
 			halt("Memory allocation between bop_alloc() and "
 			    "kmem_alloc().\n");
 #endif

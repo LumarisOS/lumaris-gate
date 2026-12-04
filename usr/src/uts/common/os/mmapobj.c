@@ -195,7 +195,7 @@ struct mobj_stats {
  * of the address space and thus this check wil always return false for
  * 32 bit x86 processes.
  */
-#if defined(__sparc) || defined(__riscv)
+#if defined(__sparc) || defined(__riscv) || defined(__loongarch64)
 #define	OVERLAPS_STACK(addr, p)						\
 	(addr >= (p->p_usrstack - ((p->p_stk_ctl + PAGEOFFSET) & PAGEMASK)))
 #elif defined(__amd64)

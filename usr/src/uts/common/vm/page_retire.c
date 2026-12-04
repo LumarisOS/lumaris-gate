@@ -132,6 +132,7 @@
 #include <sys/vnode.h>
 #include <sys/vfs_opreg.h>
 #include <sys/cmn_err.h>
+#include <sys/cpuvar.h>
 #include <sys/ksynch.h>
 #include <sys/thread.h>
 #include <sys/disp.h>

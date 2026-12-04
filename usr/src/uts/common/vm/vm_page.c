@@ -2779,6 +2779,23 @@ page_free_at_startup(page_t *pp)
 	freemem += 1;
 }
 
+int
+page_reserve_at_startup(page_t *pp)
+{
+	struct pcf *p = &pcf[PCF_INDEX()];
+
+	if (pcf_fanout != 1 || p->pcf_block != 0 || p->pcf_wait != 0 ||
+	    p->pcf_count == 0 || freemem == 0 || !PP_ISAGED(pp) ||
+	    pp->p_szc != 0 || pp->p_vnode != NULL || pp->p_selock != 0)
+		return (0);
+
+	page_list_sub(pp, PG_FREE_LIST);
+	PP_CLRFREE(pp);
+	p->pcf_count--;
+	freemem--;
+	return (1);
+}
+
 void
 page_free_pages(page_t *pp)
 {

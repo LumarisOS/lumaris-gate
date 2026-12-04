@@ -37,13 +37,21 @@
 #include <sys/varargs.h>
 #include <sys/reboot.h>
 
+#ifdef BOOTRD_SEGKMEM
+#include <sys/vmsystm.h>
+#include <vm/seg_kmem.h>
+static vmem_t *bootrd_arena;
+#else
 extern void (*_vkobj_printf)(void *, const char *fmt, va_list)
     __KVPRINTFLIKE(2);
 extern int get_weakish_int(int *);
 extern struct bootops *ops;
-extern struct boot_fs_ops bufs_ops, bhsfs_ops, bbootfs_ops, bcpio_ops;
 extern int kmem_ready;
+static uintptr_t scratch_max = 0;
+#define	_kmem_ready	get_weakish_int(&kmem_ready)
+#endif
 
+extern struct boot_fs_ops bufs_ops, bhsfs_ops, bbootfs_ops, bcpio_ops;
 static uint64_t rd_start, rd_end;
 struct boot_fs_ops *bfs_ops;
 struct boot_fs_ops *bfs_tab[] = {
@@ -51,9 +59,6 @@ struct boot_fs_ops *bfs_tab[] = {
 };
 
 int bootrd_debug = 0;
-static uintptr_t scratch_max = 0;
-
-#define	_kmem_ready	get_weakish_int(&kmem_ready)
 
 int
 BRD_MOUNTROOT(struct boot_fs_ops *ops, char *str)
@@ -141,19 +146,20 @@ BRD_FSTAT(struct boot_fs_ops *ops, int fd, struct bootstat *bsp)
 int
 diskread(fileid_t *filep)
 {
-	uint_t blocknum;
+	uint64_t length = rd_end - rd_start;
+	uint64_t offset;
 	caddr_t diskloc;
 
-	/* add in offset of root slice */
-	blocknum = filep->fi_blocknum;
+	if (rd_end < rd_start || filep->fi_blocknum < 0 ||
+	    (uint64_t)filep->fi_blocknum > length / DEV_BSIZE)
+		return (-1);
+	offset = (uint64_t)filep->fi_blocknum * DEV_BSIZE;
 
-	diskloc = (caddr_t)(uintptr_t)rd_start + blocknum * DEV_BSIZE;
-	if (diskloc + filep->fi_count > (caddr_t)(uintptr_t)rd_end) {
-		kobj_printf("diskread: start = 0x%p, size = 0x%x\n",
-		    diskloc, filep->fi_count);
+	if (filep->fi_count > length - offset) {
 		kobj_printf("reading beyond end of ramdisk\n");
 		return (-1);
 	}
+	diskloc = (caddr_t)(uintptr_t)(rd_start + offset);
 
 	if (filep->fi_memp) {
 		bcopy(diskloc, filep->fi_memp, filep->fi_count);
@@ -166,14 +172,14 @@ diskread(fileid_t *filep)
 }
 
 int
-kobj_boot_mountroot()
+kobj_boot_mountroot(struct bootops *boot)
 {
 	int i;
 
-	if (BOP_GETPROPLEN(ops, "ramdisk_start") != 8 ||
-	    BOP_GETPROP(ops, "ramdisk_start", (void *)&rd_start) != 0 ||
-	    BOP_GETPROPLEN(ops, "ramdisk_end") != 8 ||
-	    BOP_GETPROP(ops, "ramdisk_end", (void *)&rd_end) != 0) {
+	if (BOP_GETPROPLEN(boot, "ramdisk_start") != sizeof (rd_start) ||
+	    BOP_GETPROP(boot, "ramdisk_start", &rd_start) != 0 ||
+	    BOP_GETPROPLEN(boot, "ramdisk_end") != sizeof (rd_end) ||
+	    BOP_GETPROP(boot, "ramdisk_end", &rd_end) != 0) {
 		kobj_printf("failed to get ramdisk from boot\n");
 		return (-1);
 	}
@@ -182,6 +188,11 @@ kobj_boot_mountroot()
 	rd_start = ntohll(rd_start);
 	rd_end = ntohll(rd_end);
 #endif
+
+	if (rd_end <= rd_start) {
+		kobj_printf("invalid boot ramdisk range\n");
+		return (-1);
+	}
 
 #ifdef KOBJ_DEBUG
 	kobj_printf("ramdisk range: 0x%llx-%llx\n", rd_start, rd_end);
@@ -203,7 +214,7 @@ kobj_boot_mountroot()
 void
 kobj_boot_unmountroot()
 {
-#ifdef	DEBUG
+#if defined(DEBUG) && !defined(BOOTRD_SEGKMEM)
 	if (boothowto & RB_VERBOSE)
 		kobj_printf("boot scratch memory used: 0x%lx\n",
 		    scratch_max);
@@ -211,6 +222,24 @@ kobj_boot_unmountroot()
 	(void) BRD_UNMOUNTROOT(bfs_ops);
 }
 
+#ifdef BOOTRD_SEGKMEM
+void *
+bkmem_alloc(size_t size)
+{
+	if (bootrd_arena == NULL) {
+		bootrd_arena = vmem_create("bootrd", NULL, 0, sizeof (uintptr_t),
+		    segkmem_alloc, segkmem_free, heap_arena, 0, VM_SLEEP);
+	}
+	return (vmem_alloc(bootrd_arena, size, VM_SLEEP));
+}
+
+void
+bkmem_free(void *addr, size_t size)
+{
+	if (addr != NULL)
+		vmem_free(bootrd_arena, addr, size);
+}
+#else
 /*
  * Boot time wrappers for memory allocators. Called for both permanent
  * and temporary boot memory allocations. We have to track which allocator
@@ -244,6 +273,7 @@ bkmem_free(void *p, size_t size)
 	if ((uintptr_t)p >= scratch_max)
 		kobj_free(p, size);
 }
+#endif
 
 void
 kobj_printf(char *fmt, ...)
@@ -251,6 +281,10 @@ kobj_printf(char *fmt, ...)
 	va_list adx;
 
 	va_start(adx, fmt);
+#ifdef BOOTRD_SEGKMEM
+	vprintf(fmt, adx);
+#else
 	_vkobj_printf(ops, fmt, adx);
+#endif
 	va_end(adx);
 }

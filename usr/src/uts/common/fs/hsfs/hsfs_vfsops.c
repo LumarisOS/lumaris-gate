@@ -854,7 +854,7 @@ hs_mountfs(
 		fsp->hsfs_namemax = RRIP_FILE_NAMELEN;
 		fsp->hsfs_namelen = RRIP_FILE_NAMELEN;
 
-		ASSERT(vfs_optionisset(vfsp, HOPT_RR, NULL));
+		ASSERT(isroot || vfs_optionisset(vfsp, HOPT_RR, NULL));
 		vfs_clearmntopt(vfsp, HOPT_VERS2);
 		vfs_clearmntopt(vfsp, HOPT_JOLIET);
 
@@ -1483,7 +1483,7 @@ hsfs_mountroot(struct vfs *vfsp, enum whymountroot why)
 		return (error);
 	}
 
-	error = hs_mountfs(vfsp, rootdev, "/", mode, 1, CRED(), 1);
+	error = hs_mountfs(vfsp, rootdev, "/", mode, 0, CRED(), 1);
 	/*
 	 * XXX - assumes root device is not indirect, because we don't set
 	 * rootvp.  Is rootvp used for anything?  If so, make another arg

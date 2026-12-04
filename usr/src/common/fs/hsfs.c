@@ -490,7 +490,7 @@ bhsfs_open(char *str, int flags __unused)
 	filep->fi_getblock = getblock;
 	filep->fi_flags = 0;
 
-	ino = find(str, filep);
+	ino = find(filep->fi_path, filep);
 	if (ino == 0) {
 		(void) bhsfs_close(filep->fi_filedes);
 		return (-1);

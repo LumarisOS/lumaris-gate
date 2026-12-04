@@ -24,21 +24,23 @@ cpu_uarray_size(size_t nr_items)
 {
 	size_t size = P2ROUNDUP(nr_items * sizeof (uint64_t), CUA_ALIGN);
 	size *= NCPU;
-	return (sizeof (cpu_uarray_t) + size);
+	return (sizeof (cpu_uarray_t) + size + CUA_ALIGN - 1);
 }
 
 cpu_uarray_t *
 cpu_uarray_zalloc(size_t nr_items, int kmflags)
 {
+	void *allocation;
 	cpu_uarray_t *cua;
 
-	cua = kmem_zalloc(cpu_uarray_size(nr_items), kmflags);
+	allocation = kmem_zalloc(cpu_uarray_size(nr_items), kmflags);
+	if (allocation == NULL)
+		return (NULL);
 
-	if (cua != NULL) {
-		VERIFY(IS_P2ALIGNED(cua->cu_vals, CUA_ALIGN));
-		cua->cu_nr_items = nr_items;
-	}
-
+	cua = (cpu_uarray_t *)P2ROUNDUP((uintptr_t)allocation, CUA_ALIGN);
+	VERIFY(IS_P2ALIGNED(cua->cu_vals, CUA_ALIGN));
+	cua->cu_allocation = allocation;
+	cua->cu_nr_items = nr_items;
 	return (cua);
 }
 
@@ -46,7 +48,7 @@ void
 cpu_uarray_free(cpu_uarray_t *cua)
 {
 	if (cua != NULL)
-		kmem_free(cua, cpu_uarray_size(cua->cu_nr_items));
+		kmem_free(cua->cu_allocation, cpu_uarray_size(cua->cu_nr_items));
 }
 
 uint64_t

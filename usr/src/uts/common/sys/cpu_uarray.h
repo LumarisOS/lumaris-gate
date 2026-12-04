@@ -59,7 +59,8 @@ extern "C" {
 
 typedef struct {
 	uint64_t cu_nr_items;
-	char cu_pad[CUA_ALIGN - sizeof (uint64_t)];
+	void *cu_allocation;
+	char cu_pad[CUA_ALIGN - sizeof (uint64_t) - sizeof (void *)];
 #ifdef	__lint
 	volatile uint64_t cu_vals[1];
 #else

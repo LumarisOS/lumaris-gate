@@ -34,7 +34,6 @@
 #include <sys/promif.h>
 #include <sys/list.h>
 #include <sys/bootconf.h>
-#include <sys/bootsvcs.h>
 #include <sys/sysmacros.h>
 #include <sys/pci.h>
 

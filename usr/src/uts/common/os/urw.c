@@ -38,8 +38,6 @@
 #include <sys/kmem.h>
 #include <sys/strsubr.h>
 #include <sys/sysmacros.h>
-#include <sys/frame.h>
-#include <sys/stack.h>
 #include <sys/proc.h>
 #include <sys/priv.h>
 #include <sys/policy.h>

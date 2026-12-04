@@ -53,7 +53,7 @@ extern "C" {
 #if defined(__i386) || defined(__amd64) || defined(__aarch64__)
 #define	BOTH_SHORT(x)	(short)*((short *)x)
 #define	BOTH_INT(x)	(int)*((int *)x)
-#elif defined(__sparc)
+#elif defined(__sparc) || defined(__loongarch__)
 /*
  * SPARC machines require that integers must
  * be aligned on a full word boundary.	CD-ROM data aligns

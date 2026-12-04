@@ -71,7 +71,6 @@
 #include <sys/cmn_err.h>
 #include <sys/zmod.h>
 
-#include <krtld/reloc.h>
 #include <krtld/kobj_kdi.h>
 #include <sys/sha1.h>
 #include <sys/crypto/elfsign.h>
@@ -99,8 +98,11 @@ static int load_kmdb(val_t *);
 static int get_progbits(struct module *, struct _buf *);
 static int get_syms(struct module *, struct _buf *);
 static int get_ctf(struct module *, struct _buf *);
+#if defined(__loongarch64)
+static int kobj_loongarch_module_sections(struct _buf *, struct module *,
+    boolean_t);
+#endif
 static void get_signature(struct module *, struct _buf *);
-static int do_common(struct module *);
 static void add_dependent(struct module *, struct module *);
 static int do_dependents(struct modctl *, char *, size_t);
 static int do_symbols(struct module *, Elf64_Addr);
@@ -114,6 +116,7 @@ static char *find_libmacro(char *);
 static char *expand_libmacro(char *, char *, char *);
 static int read_bootflags(void);
 static int kobj_comp_setup(struct _buf *, struct compinfo *);
+static int kobj_read_buffered(struct _buf *, char *, uint_t, uint_t);
 static int kobj_uncomp_blk(struct _buf *, caddr_t, uint_t);
 static int kobj_read_blks(struct _buf *, caddr_t, uint_t, uint_t);
 static int kobj_boot_open(char *, int);
@@ -137,7 +140,7 @@ extern int elf_mach_ok(Ehdr *);
 extern int alloc_gottable(struct module *, caddr_t *, caddr_t *);
 
 #if !defined(_OBP)
-extern int kobj_boot_mountroot(void);
+extern int kobj_boot_mountroot(struct bootops *);
 #endif
 
 extern int modrootloaded;
@@ -277,7 +280,8 @@ static caddr_t _data;
  * variable to modify it - within krtld, of course -
  * outside of krtld, e_data is used in all kernels.
  */
-#if defined(__sparc) || defined(__aarch64__) || defined(__riscv)
+#if defined(__sparc) || defined(__aarch64__) || defined(__riscv) || \
+    defined(__loongarch64)
 static caddr_t _edata;
 #else
 extern caddr_t _edata;
@@ -289,6 +293,9 @@ size_t dynsize;		/* "dynamic" segment size */
 
 int standalone = 1;			/* an unwholey kernel? */
 int use_iflush;				/* iflush after relocations */
+static boolean_t kobj_heap_ready;
+static vmem_t *kobj_primary_arena;
+static boolean_t kobj_building_primary;
 
 /*
  * _kobj_printf() and _vkobj_printf()
@@ -409,7 +416,7 @@ kobj_init(
 	}
 #else
 	/* on x86 and aarch64, we always boot with a ramdisk */
-	if (kobj_boot_mountroot() != 0) {
+	if (kobj_boot_mountroot(ops) != 0) {
 		goto fail;
 	}
 
@@ -1111,13 +1118,9 @@ getmodpath(const char *filename)
 	return (strcat(path, MOD_DEFPATH));
 }
 
-static struct modctl *
-add_primary(const char *filename, int lmid)
+static void
+link_primary(struct modctl *cp, const char *filename, int lmid)
 {
-	struct modctl *cp;
-
-	cp = kobj_zalloc(sizeof (struct modctl), KM_WAIT);
-
 	cp->mod_filename = kobj_alloc(strlen(filename) + 1, KM_WAIT);
 
 	/*
@@ -1152,9 +1155,79 @@ add_primary(const char *filename, int lmid)
 	}
 
 	kobj_lm_append(lmid, cp);
+}
 
+static struct modctl *
+add_primary(const char *filename, int lmid)
+{
+	struct modctl *cp = kobj_zalloc(sizeof (*cp), KM_WAIT);
+
+	link_primary(cp, filename, lmid);
 	return (cp);
 }
+
+#if defined(__loongarch64)
+#define	KOBJ_LOONGARCH_MODULE_MAX	(8U << 20)
+
+static struct module *kobj_static_primary;
+
+int
+kobj_init_static_primary(struct bootops *bootvec, const char *filename,
+    struct module *mp)
+{
+	const Sym *symbols = (const Sym *)mp->symtbl;
+	struct modctl *cp = &modules;
+
+	if (!standalone || kobj_modules != NULL ||
+	    mp->symhdr->sh_entsize != sizeof (*symbols) || mp->nsyms < 2 ||
+	    mp->symhdr->sh_size / sizeof (*symbols) != mp->nsyms ||
+	    mp->symhdr->sh_size % sizeof (*symbols) != 0 ||
+	    mp->strhdr->sh_size == 0 || mp->strings[0] != '\0' ||
+	    mp->strings[mp->strhdr->sh_size - 1] != '\0')
+		return (-1);
+	for (uint_t index = 1; index < mp->nsyms; index++) {
+		if (symbols[index].st_name >= mp->strhdr->sh_size)
+			return (-1);
+	}
+
+	ops = bootvec;
+	kobj_setup_standalone_vectors();
+	kobj_mmu_pagesize = PAGESIZE;
+	kobj_primary_arena = vmem_create("kobj_primary", NULL, 0,
+	    sizeof (uintptr_t), segkmem_alloc, segkmem_free, heap_arena, 0,
+	    VM_SLEEP);
+	kobj_building_primary = B_TRUE;
+	kobj_module_path = getmodpath(filename);
+	mp->flags = KOBJ_EXEC | KOBJ_PRIM | KOBJ_RESOLVED | KOBJ_RELOCATED;
+	mp->hashsize = kobj_gethashsize(mp->nsyms);
+	mp->buckets = kobj_zalloc(mp->hashsize * sizeof (symid_t), KM_WAIT);
+	mp->chains = kobj_zalloc(mp->nsyms * sizeof (symid_t), KM_WAIT);
+	cp->mod_mp = mp;
+	cp->mod_text = mp->text;
+	cp->mod_text_size = mp->text_size;
+	link_primary(cp, filename, KOBJ_LM_PRIMARY);
+	kobj_building_primary = B_FALSE;
+	kobj_heap_ready = B_TRUE;
+	mp->filename = cp->mod_filename;
+	last_module_id = kobj_last_module_id;
+	kobj_static_primary = mp;
+
+	for (uint_t index = 1; index < mp->nsyms; index++) {
+		const Sym *symbol = &symbols[index];
+		const uint_t bind = ELF_ST_BIND(symbol->st_info);
+		const uint_t type = ELF_ST_TYPE(symbol->st_info);
+
+		if (symbol->st_name == 0 || symbol->st_shndx == SHN_UNDEF ||
+		    symbol->st_shndx == SHN_COMMON ||
+		    (bind != STB_GLOBAL && bind != STB_WEAK) ||
+		    (type != STT_FUNC && type != STT_OBJECT && type != STT_NOTYPE) ||
+		    kobj_addrcheck(mp, (caddr_t)symbol->st_value) != 0)
+			continue;
+		sym_insert(mp, mp->strings + symbol->st_name, index);
+	}
+	return (0);
+}
+#endif
 
 static int
 kobj_load_elfhdr(struct _buf *file, struct module *mp)
@@ -1217,7 +1290,7 @@ bind_primary(val_t *bootaux, int lmid)
 		if (mp->flags & (KOBJ_EXEC|KOBJ_INTERP))
 			continue;
 
-		if (do_common(mp) < 0)
+		if (kobj_resolve_module(mp) < 0)
 			return (-1);
 	}
 
@@ -1721,6 +1794,15 @@ kobj_export_ksyms(struct module *mp)
 	 */
 	if (!(mp->flags & KOBJ_PRIM))
 		kobj_free(omp->symspace, omp->symsize);
+#if defined(__loongarch64)
+	if (mp == kobj_static_primary) {
+		vmem_free(kobj_primary_arena, omp->buckets,
+		    omp->hashsize * sizeof (symid_t));
+		vmem_free(kobj_primary_arena, omp->chains,
+		    omp->nsyms * sizeof (symid_t));
+		kobj_static_primary = NULL;
+	}
+#endif
 	kobj_free(omp, sizeof (struct module));
 }
 
@@ -1835,6 +1917,40 @@ process_dynamic(struct module *mp, char *dyndata, char *strdata)
 	return (0);
 }
 
+#if defined(__loongarch64)
+static int
+kobj_loongarch_dynamic(struct module *mp, Dyn *entries, size_t count,
+    char *strings, size_t strsize)
+{
+	size_t budget = KOBJ_LOONGARCH_MODULE_MAX;
+
+	for (size_t index = 0; index < count; index++) {
+		const Dyn *entry = &entries[index];
+		if (entry->d_tag == DT_NULL)
+			return (process_dynamic(mp, (char *)entries, strings));
+		if (entry->d_tag == DT_NEEDED) {
+			size_t offset = entry->d_un.d_val;
+			const char *name;
+			size_t length, limit;
+
+			if (offset >= strsize)
+				return (-1);
+			name = strings + offset;
+			limit = MIN(strsize - offset, MAXPATHLEN);
+			for (length = 0; length < limit && name[length] != '\0'; )
+				length++;
+			if (length == 0 || length == limit || strchr(name, '$') != NULL)
+				return (-1);
+			length++;
+			if (length > budget)
+				return (-1);
+			budget -= length;
+		}
+	}
+	return (-1);
+}
+#endif
+
 static int
 do_dynamic(struct module *mp, struct _buf *file)
 {
@@ -1865,7 +1981,7 @@ do_dynamic(struct module *mp, struct _buf *file)
 	if (dshp == NULL)
 		return (0);
 
-	if (dshp->sh_link > mp->shnum) {
+	if (dshp->sh_link >= mp->shnum) {
 		_kobj_printf(ops, "krtld: get_dynamic: %s, ", mp->filename);
 		_kobj_printf(ops, "no section for sh_link %d\n", dshp->sh_link);
 		return (-1);
@@ -1903,7 +2019,13 @@ do_dynamic(struct module *mp, struct _buf *file)
 
 	/* pull the interesting pieces out */
 
-	rc = process_dynamic(mp, dyndata, dstrdata);
+#if defined(__loongarch64)
+	if (file->_raw_size != 0)
+		rc = kobj_loongarch_dynamic(mp, (Dyn *)dyndata,
+		    dshp->sh_size / sizeof (Dyn), dstrdata, dstrp->sh_size);
+	else
+#endif
+		rc = process_dynamic(mp, dyndata, dstrdata);
 
 	kobj_free(dyndata, dshp->sh_size);
 	kobj_free(dstrdata, dstrp->sh_size);
@@ -2312,14 +2434,22 @@ kobj_load_module(struct modctl *modp, int use_path)
 {
 	char *filename = modp->mod_filename;
 	char *modname = modp->mod_modname;
+#if !defined(__loongarch64)
 	int i;
 	int n;
+#else
+	struct bootstat stat;
+#endif
 	struct _buf *file;
 	struct module *mp = NULL;
 #ifdef MODDIR_SUFFIX
 	int no_suffixdir_drv = 0;
 #endif
 
+#if defined(__loongarch64)
+	if (standalone)
+		return (ENXIO);
+#endif
 	mp = kobj_zalloc(sizeof (struct module), KM_WAIT);
 
 	/*
@@ -2354,6 +2484,23 @@ kobj_load_module(struct modctl *modp, int use_path)
 	mp->filename = kobj_alloc(strlen(file->_name) + 1, KM_WAIT);
 	(void) strcpy(mp->filename, file->_name);
 
+#if defined(__loongarch64)
+	if (file->_iscmp != 0 || kobj_fstat(file->_fd, &stat) != 0 ||
+	    stat.st_size < sizeof (Ehdr) ||
+	    stat.st_size > KOBJ_LOONGARCH_MODULE_MAX) {
+		kobj_free(mp->filename, strlen(file->_name) + 1);
+		kobj_free(mp, sizeof (*mp));
+		goto bad;
+	}
+	file->_raw_size = stat.st_size;
+	if (kobj_loongarch_module_sections(file, mp, B_TRUE) != 0) {
+		_kobj_printf(ops, "%s: invalid LoongArch module sections\n",
+		    modname);
+		kobj_free(mp->filename, strlen(file->_name) + 1);
+		kobj_free(mp, sizeof (*mp));
+		goto bad;
+	}
+#else
 	if (kobj_load_elfhdr(file, mp) != 0) {
 		kobj_free(mp->filename, strlen(file->_name) + 1);
 		kobj_free(mp, sizeof (*mp));
@@ -2435,6 +2582,7 @@ kobj_load_module(struct modctl *modp, int use_path)
 		kobj_free(mp, sizeof (*mp));
 		goto bad;
 	}
+#endif
 
 	kobj_notify(KOBJ_NOTIFY_MODLOADING, modp);
 	module_assign(modp, mp);
@@ -2503,7 +2651,7 @@ kobj_load_module(struct modctl *modp, int use_path)
 		 * resolve undefined and common symbols,
 		 * also allocates common space
 		 */
-		if ((dcrval = do_common(mp)) < 0) {
+		if ((dcrval = kobj_resolve_module(mp)) < 0) {
 			switch (dcrval) {
 			case DOSYM_UNSAFE:
 				_kobj_printf(ops, "WARNING: mod_load: "
@@ -2594,7 +2742,7 @@ kobj_load_primary_module(struct modctl *modp)
 	 * Relocate it.  This module may not be part of a link map, so we
 	 * can't use bind_primary.
 	 */
-	if (do_common(mp) < 0 || do_symbols(mp, 0) < 0 ||
+	if (kobj_resolve_module(mp) < 0 || do_symbols(mp, 0) < 0 ||
 	    do_relocations(mp) < 0) {
 #ifdef	KOBJ_DEBUG
 		if (kobj_debug & D_DEBUG) {
@@ -2647,6 +2795,43 @@ kobj_unload_module(struct modctl *modp)
 }
 
 static void
+free_module_storage(struct module *mp, boolean_t exported)
+{
+	if (!exported && mp->shdrs != NULL) {
+		uint_t shn;
+
+		for (shn = 1; shn < mp->shnum; shn++) {
+			Shdr *shp = (Shdr *)(mp->shdrs + shn * mp->hdr.e_shentsize);
+
+			if ((shp->sh_type == SHT_RELA || shp->sh_type == SHT_REL) &&
+			    shp->sh_addr != 0)
+				kobj_free((void *)shp->sh_addr, shp->sh_size);
+		}
+		if (!(mp->flags & KOBJ_PRIM))
+			kobj_free(mp->shdrs, mp->hdr.e_shentsize * mp->shnum);
+	}
+
+	if (mp->bss)
+		vmem_free(data_arena, (void *)mp->bss, mp->bss_size);
+#if defined(__riscv)
+	if (mp->dso != NULL) {
+		vmem_free(dso_arena, mp->dso, mp->dso_size);
+	} else
+#endif
+	{
+		if (mp->text)
+			vmem_free(text_arena, mp->text, mp->text_size);
+		if (mp->data)
+			vmem_free(data_arena, mp->data, mp->data_size);
+	}
+	if (mp->depends_on)
+		kobj_free(mp->depends_on, strlen(mp->depends_on) + 1);
+	if (mp->filename)
+		kobj_free(mp->filename, strlen(mp->filename) + 1);
+	kobj_free(mp, sizeof (*mp));
+}
+
+static void
 free_module_data(struct module *mp)
 {
 	struct module_list *lp, *tmp;
@@ -2692,34 +2877,6 @@ free_module_data(struct module *mp)
 	if (mp->sigdata)
 		kobj_free(mp->sigdata, mp->sigsize);
 
-	/*
-	 * We did not get far enough into kobj_export_ksyms() to free allocated
-	 * buffers because we encounted error conditions. Free the buffers.
-	 */
-	if ((ksyms_exported == 0) && (mp->shdrs != NULL)) {
-		uint_t shn;
-		Shdr *shp;
-
-		for (shn = 1; shn < mp->shnum; shn++) {
-			shp = (Shdr *)(mp->shdrs + shn * mp->hdr.e_shentsize);
-			switch (shp->sh_type) {
-			case SHT_RELA:
-			case SHT_REL:
-				if (shp->sh_addr != 0)
-					kobj_free((void *)shp->sh_addr,
-					    shp->sh_size);
-				break;
-			}
-		}
-
-		if (!(mp->flags & KOBJ_PRIM)) {
-			kobj_free(mp->shdrs, mp->hdr.e_shentsize * mp->shnum);
-		}
-	}
-
-	if (mp->bss)
-		vmem_free(data_arena, (void *)mp->bss, mp->bss_size);
-
 	if (mp->fbt_tab)
 		kobj_texthole_free(mp->fbt_tab, mp->fbt_size);
 
@@ -2739,23 +2896,7 @@ free_module_data(struct module *mp)
 
 	if (mp->sdt_tab)
 		kobj_texthole_free(mp->sdt_tab, mp->sdt_size);
-#if defined(__riscv)
-	if (mp->dso != NULL) {
-		vmem_free(dso_arena, mp->dso, mp->dso_size);
-	} else
-#endif
-	{
-		if (mp->text)
-			vmem_free(text_arena, mp->text, mp->text_size);
-		if (mp->data)
-			vmem_free(data_arena, mp->data, mp->data_size);
-	}
-	if (mp->depends_on)
-		kobj_free(mp->depends_on, strlen(mp->depends_on)+1);
-	if (mp->filename)
-		kobj_free(mp->filename, strlen(mp->filename)+1);
-
-	kobj_free((char *)mp, sizeof (*mp));
+	free_module_storage(mp, ksyms_exported != 0);
 }
 
 static int
@@ -2778,11 +2919,17 @@ get_progbits(struct module *mp, struct _buf *file)
 	 */
 	if (get_progbits_size(mp, tp, dp, sdp) < 0)
 		goto done;
+#if defined(__loongarch64)
+	if (file->_raw_size != 0 &&
+	    ((size_t)tp->size > KOBJ_LOONGARCH_MODULE_MAX ||
+	    (size_t)dp->size > KOBJ_LOONGARCH_MODULE_MAX))
+		goto done;
+#endif
 
 	mp->text_size = tp->size;
 	mp->data_size = dp->size;
 
-	if (standalone) {
+	if (standalone && !kobj_heap_ready) {
 		caddr_t limit = _data;
 
 		if (lg_pagesize && _text + lg_pagesize < limit)
@@ -2828,15 +2975,19 @@ get_progbits(struct module *mp, struct _buf *file)
 		mp->text_size += tp->align;
 		mp->data_size += dp->align;
 
-		mp->text = kobj_text_alloc(text_arena, mp->text_size);
+		if (mp->text_size != 0)
+			mp->text = kobj_text_alloc(text_arena, mp->text_size);
 
 		/*
 		 * a remap is taking place. Align the text ptr relative
 		 * to the secondary mapping. That is where the bits will
 		 * be read in.
 		 */
-		if (kvseg.s_base != NULL && !vmem_contains(heaptext_arena,
-		    mp->text, mp->text_size)) {
+		if (mp->text != NULL && kvseg.s_base != NULL &&
+		    !vmem_contains(heaptext_arena, mp->text, mp->text_size)) {
+#if defined(__loongarch64)
+			goto done;
+#else
 			off_t	off = (uintptr_t)mp->text & PAGEOFFSET;
 			size_t	size = P2ROUNDUP(mp->text_size + off, PAGESIZE);
 			caddr_t	map = vmem_alloc(heap_arena, size, VM_SLEEP);
@@ -2860,6 +3011,7 @@ get_progbits(struct module *mp, struct _buf *file)
 			 * be left around from the read-only mapping.
 			 */
 			dcache_flushall();
+#endif
 		}
 		if (mp->data_size)
 			mp->data = vmem_alloc(data_arena, mp->data_size,
@@ -3028,10 +3180,15 @@ get_syms(struct module *mp, struct _buf *file)
 	/*
 	 * get the associated string table header
 	 */
-	if (mp->symhdr == NULL || mp->symhdr->sh_link >= mp->shnum)
+	if (mp->symhdr == NULL || mp->symhdr->sh_link >= mp->shnum ||
+	    mp->symhdr->sh_entsize != sizeof (Sym) ||
+	    mp->symhdr->sh_size < sizeof (Sym) ||
+	    mp->symhdr->sh_size % sizeof (Sym) != 0)
 		return (-1);
 	mp->strhdr = (Shdr *)
 	    (mp->shdrs + mp->symhdr->sh_link * mp->hdr.e_shentsize);
+	if (mp->strhdr->sh_type != SHT_STRTAB || mp->strhdr->sh_size == 0)
+		return (-1);
 
 	mp->nsyms = mp->symhdr->sh_size / mp->symhdr->sh_entsize;
 	mp->hashsize = kobj_gethashsize(mp->nsyms);
@@ -3060,6 +3217,9 @@ get_syms(struct module *mp, struct _buf *file)
 		    file->_name);
 		return (-1);
 	}
+	if (mp->strings[0] != '\0' ||
+	    mp->strings[mp->strhdr->sh_size - 1] != '\0')
+		return (-1);
 
 	if (symxhdr != NULL) {
 		symxtbl = kobj_zalloc(symxhdr->sh_size, KM_WAIT|KM_SCRATCH);
@@ -3081,6 +3241,8 @@ get_syms(struct module *mp, struct _buf *file)
 		Elf32_Word shndx;
 
 		sp = (Sym *)(mp->symtbl + i * mp->symhdr->sh_entsize);
+		if (sp->st_name >= mp->strhdr->sh_size)
+			goto out;
 
 		/*
 		 * If the section header value is the sentinel value SHN_XINDEX
@@ -3107,14 +3269,24 @@ get_syms(struct module *mp, struct _buf *file)
 				goto out;
 			}
 			shp = (Shdr *)(mp->shdrs + shndx * mp->hdr.e_shentsize);
+			if (file->_raw_size != 0 && shndx != SHN_UNDEF &&
+			    (sp->st_value > shp->sh_size ||
+			    sp->st_size > shp->sh_size - sp->st_value))
+				goto out;
+			if (file->_raw_size != 0 && shndx != SHN_UNDEF &&
+			    strcmp(mp->strings + sp->st_name, "_depends_on") == 0 &&
+			    ((shp->sh_flags & SHF_ALLOC) == 0 || sp->st_size == 0 ||
+			    *(char *)(shp->sh_addr + sp->st_value + sp->st_size - 1) !=
+			    '\0'))
+				goto out;
 			if (!(mp->flags & KOBJ_EXEC))
 				sp->st_value += shp->sh_addr;
+		} else if (file->_raw_size != 0 && shndx != SHN_ABS) {
+			goto out;
 		}
 
 		if (sp->st_name == 0 || shndx == SHN_UNDEF)
 			continue;
-		if (sp->st_name >= mp->strhdr->sh_size)
-			goto out;
 
 		symname = mp->strings + sp->st_name;
 
@@ -3158,6 +3330,143 @@ out:
 
 	return (err);
 }
+
+#if defined(__loongarch64)
+static int
+kobj_read_boot_module(struct _buf *file, char *buf, uint_t size, uint_t offset)
+{
+	int fd = (int)file->_fd;
+
+	if (size != 0 && (kobj_boot_seek(fd, 0, offset) < 0 ||
+	    kobj_boot_read(fd, buf, size) != size))
+		return (-1);
+	return (size);
+}
+
+static int
+kobj_loongarch_module_sections(struct _buf *file, struct module *mp,
+    boolean_t allow_dynamic)
+{
+	Ehdr *ehdr = &mp->hdr;
+	Shdr *sections, *names, *dynamic = NULL;
+	size_t bytes;
+	char end;
+	uint_t remaining = file->_raw_size;
+	uint_t symtabs = 0;
+
+	if (kobj_read_file(file, (char *)ehdr, sizeof (*ehdr), 0) < 0 ||
+	    strncmp((const char *)ehdr->e_ident, ELFMAG, SELFMAG) != 0 ||
+	    !elf_mach_ok(ehdr) || ehdr->e_type != ET_REL || ehdr->e_phnum != 0 ||
+	    ehdr->e_shnum < 2 || ehdr->e_shnum >= SHN_LORESERVE ||
+	    ehdr->e_shstrndx == SHN_UNDEF || ehdr->e_shstrndx >= ehdr->e_shnum)
+		return (EINVAL);
+	bytes = ehdr->e_shnum * sizeof (*sections);
+	if (ehdr->e_shoff < sizeof (*ehdr) || ehdr->e_shoff > remaining ||
+	    bytes > remaining - ehdr->e_shoff)
+		return (EINVAL);
+
+	sections = kobj_alloc(bytes, KM_WAIT | KM_TMP);
+	if (kobj_read_file(file, (char *)sections, bytes, ehdr->e_shoff) < 0 ||
+	    sections[0].sh_type != SHT_NULL)
+		goto bad;
+	for (uint_t index = 1; index < ehdr->e_shnum; index++) {
+		const Shdr *section = &sections[index];
+
+		if (section->sh_addr != 0 ||
+		    section->sh_type == SHT_SYMTAB_SHNDX)
+			goto bad;
+		if (section->sh_type == SHT_DYNAMIC) {
+			if (!allow_dynamic || dynamic != NULL ||
+			    section->sh_entsize != sizeof (Dyn) ||
+			    section->sh_size < sizeof (Dyn) ||
+			    section->sh_size % sizeof (Dyn) != 0 ||
+			    section->sh_link >= ehdr->e_shnum)
+				goto bad;
+			dynamic = &sections[index];
+		}
+		if (section->sh_type == SHT_SYMTAB)
+			symtabs++;
+		if (section->sh_type == SHT_NOBITS)
+			continue;
+		if (section->sh_offset > file->_raw_size ||
+		    section->sh_size > file->_raw_size - section->sh_offset ||
+		    section->sh_size > remaining)
+			goto bad;
+		remaining -= section->sh_size;
+	}
+	if (dynamic != NULL) {
+		Shdr *strings = &sections[dynamic->sh_link];
+
+		if (strings->sh_type != SHT_STRTAB || strings->sh_size == 0)
+			goto bad;
+		dynamic->sh_flags &= ~SHF_ALLOC;
+		strings->sh_flags &= ~SHF_ALLOC;
+	}
+	names = &sections[ehdr->e_shstrndx];
+	if (symtabs != 1 || names->sh_type != SHT_STRTAB ||
+	    names->sh_size == 0 || kobj_read_file(file, &end, 1,
+	    names->sh_offset + names->sh_size - 1) < 0 || end != '\0')
+		goto bad;
+	for (uint_t index = 0; index < ehdr->e_shnum; index++) {
+		if (sections[index].sh_name >= names->sh_size)
+			goto bad;
+	}
+	mp->shdrs = (char *)sections;
+	mp->shnum = ehdr->e_shnum;
+	mp->shstrndx = ehdr->e_shstrndx;
+	return (0);
+bad:
+	kobj_free(sections, bytes);
+	return (EINVAL);
+}
+
+void
+kobj_free_boot_module(struct module *mp)
+{
+	if (mp->symspace != NULL)
+		kobj_free(mp->symspace, mp->symsize);
+	free_module_storage(mp, B_FALSE);
+}
+
+int
+kobj_load_boot_module(char *name, struct module **result)
+{
+	struct bootstat stat;
+	struct _buf file = { ._read = kobj_read_boot_module, ._name = name };
+	struct module *mp;
+	int error = EINVAL;
+
+	*result = NULL;
+	if (!standalone || !kobj_heap_ready || bfs_ops == NULL)
+		return (ENXIO);
+	file._fd = kobj_boot_open(name, 0);
+	if (file._fd < 0)
+		return (ENOENT);
+	if (kobj_boot_fstat(file._fd, &stat) != 0 ||
+	    stat.st_size < sizeof (Ehdr) ||
+	    stat.st_size > KOBJ_LOONGARCH_MODULE_MAX) {
+		(void) kobj_boot_close(file._fd);
+		return (EINVAL);
+	}
+	file._raw_size = stat.st_size;
+	mp = kobj_zalloc(sizeof (*mp), KM_WAIT);
+	mp->filename = kobj_alloc(strlen(name) + 1, KM_WAIT);
+	(void) strcpy(mp->filename, name);
+	if (kobj_loongarch_module_sections(&file, mp, B_FALSE) == 0 &&
+	    get_progbits(mp, &file) == 0 && get_syms(mp, &file) == 0 &&
+	    lookup_one(mp, "_depends_on") == NULL &&
+	    kobj_resolve_module(mp) == 0 && do_relocations(mp) == 0)
+		error = 0;
+	if (kobj_boot_close(file._fd) != 0)
+		error = EIO;
+	if (error != 0) {
+		kobj_free_boot_module(mp);
+		return (error);
+	}
+	*result = mp;
+	return (0);
+}
+#endif
 
 static int
 get_ctf(struct module *mp, struct _buf *file)
@@ -3278,7 +3587,7 @@ crypto_es_hash(struct module *mp, char *hash, char *shstrtab)
 static void
 get_signature(struct module *mp, struct _buf *file)
 {
-	char *shstrtab, *sigdata = NULL;
+	char *shstrtab, *sigdata;
 	size_t shstrlen;
 	Shdr *shp;
 	uint_t i;
@@ -3293,20 +3602,31 @@ get_signature(struct module *mp, struct _buf *file)
 
 	shp = (Shdr *)(mp->shdrs + mp->shstrndx * mp->hdr.e_shentsize);
 	shstrlen = shp->sh_size;
+	if (shstrlen == 0)
+		return;
 	shstrtab = kobj_alloc(shstrlen, KM_WAIT|KM_TMP);
 
-	if (kobj_read_file(file, shstrtab, shstrlen, shp->sh_offset) < 0) {
+	if (kobj_read_file(file, shstrtab, shstrlen, shp->sh_offset) !=
+	    shstrlen || shstrtab[shstrlen - 1] != '\0') {
 		_kobj_printf(ops, "krtld: get_signature: %s, ",
 		    mp->filename);
 		_kobj_printf(ops, "error reading section %u\n",
 		    mp->shstrndx);
-		kobj_free(shstrtab, shstrlen);
-		return;
+		goto out;
 	}
 
 	for (i = 0; i < mp->shnum; i++) {
 		shp = (Shdr *)(mp->shdrs + i * mp->hdr.e_shentsize);
-		if (shp->sh_size != 0 && shp->sh_name < shstrlen &&
+		if (shp->sh_name >= shstrlen)
+			goto out;
+	}
+
+	for (i = 0; i < mp->shnum; i++) {
+		shp = (Shdr *)(mp->shdrs + i * mp->hdr.e_shentsize);
+		if (shp->sh_type != SHT_NOBITS &&
+		    shp->sh_size >= offsetof(struct filesignatures,
+		    filesig_sig.filesig_version) + sizeof (filesig_vers_t) &&
+		    shp->sh_size <= SIZE_MAX - SHA1_DIGEST_LENGTH &&
 		    strcmp(shstrtab + shp->sh_name,
 		    ELF_SIGNATURE_SECTION) == 0) {
 			filesig_vers_t filesig_version;
@@ -3314,13 +3634,12 @@ get_signature(struct module *mp, struct _buf *file)
 			sigdata = kobj_alloc(sigsize, KM_WAIT|KM_SCRATCH);
 
 			if (kobj_read_file(file, sigdata, shp->sh_size,
-			    shp->sh_offset) < 0) {
+			    shp->sh_offset) != shp->sh_size) {
 				_kobj_printf(ops, "krtld: get_signature: %s,"
 				    " error reading .SUNW_signature data\n",
 				    mp->filename);
 				kobj_free(sigdata, sigsize);
-				kobj_free(shstrtab, shstrlen);
-				return;
+				goto out;
 			}
 			filesig_version = ((struct filesignatures *)sigdata)->
 			    filesig_sig.filesig_version;
@@ -3328,20 +3647,17 @@ get_signature(struct module *mp, struct _buf *file)
 			    filesig_version == FILESIG_VERSION3)) {
 				/* skip versions we don't understand */
 				kobj_free(sigdata, sigsize);
-				kobj_free(shstrtab, shstrlen);
-				return;
+				goto out;
 			}
 
 			mp->sigdata = sigdata;
 			mp->sigsize = sigsize;
+			crypto_es_hash(mp, sigdata + shp->sh_size, shstrtab);
 			break;
 		}
 	}
 
-	if (sigdata != NULL) {
-		crypto_es_hash(mp, sigdata + shp->sh_size, shstrtab);
-	}
-
+out:
 	kobj_free(shstrtab, shstrlen);
 }
 
@@ -3476,8 +3792,8 @@ do_dependents(struct modctl *modp, char *modname, size_t modnamelen)
 	return (0);
 }
 
-static int
-do_common(struct module *mp)
+int
+kobj_resolve_module(struct module *mp)
 {
 	int err;
 
@@ -3494,7 +3810,7 @@ do_common(struct module *mp)
 	 */
 	mp->bss_size += mp->bss_align;
 	if (mp->bss_size) {
-		if (standalone)
+		if (standalone && !kobj_heap_ready)
 			mp->bss = (uintptr_t)kobj_segbrk(&_edata, mp->bss_size,
 			    MINALIGN, 0);
 		else
@@ -3704,7 +4020,7 @@ kobj_getsymname(uintptr_t value, ulong_t *offset)
 	/*
 	 * Trap handler got us there, but we may not have whole kernel yet.
 	 */
-	if (standalone)
+	if (standalone && !kobj_heap_ready)
 		return (NULL);
 
 	/*
@@ -3716,6 +4032,9 @@ kobj_getsymname(uintptr_t value, ulong_t *offset)
 		if ((name = kobj_searchsym(mp, value, offset)) != NULL)
 			return (name);
 	}
+
+	if (standalone)
+		return (NULL);
 
 	mutex_enter(&mod_lock);
 	modp = &modules;
@@ -4296,6 +4615,7 @@ kobj_open_file(char *name)
 	}
 
 	file = kobj_zalloc(sizeof (struct _buf), KM_WAIT|KM_TMP);
+	file->_read = kobj_read_buffered;
 	file->_fd = fd;
 	file->_name = kobj_alloc(strlen(name)+1, KM_WAIT|KM_TMP);
 	file->_cnt = file->_size = file->_off = 0;
@@ -4375,6 +4695,20 @@ kobj_close_file(struct _buf *file)
 
 int
 kobj_read_file(struct _buf *file, char *buf, uint_t size, uint_t off)
+{
+#if defined(__loongarch64)
+	if (file->_raw_size != 0) {
+		if (off > file->_raw_size || size > file->_raw_size - off ||
+		    file->_read(file, buf, size, off) != (int)size)
+			return (-1);
+		return (size);
+	}
+#endif
+	return (file->_read(file, buf, size, off));
+}
+
+static int
+kobj_read_buffered(struct _buf *file, char *buf, uint_t size, uint_t off)
 {
 	int b_size, c_size;
 	int b_off;	/* Offset into buffer for start of bcopy */
@@ -4574,7 +4908,7 @@ kobj_filbuf(struct _buf *f)
 void
 kobj_free(void *address, size_t size)
 {
-	if (standalone)
+	if (standalone && !kobj_heap_ready)
 		return;
 
 	kmem_free(address, size);
@@ -4597,6 +4931,10 @@ kobj_zalloc(size_t size, int flag)
 void *
 kobj_alloc(size_t size, int flag)
 {
+#if defined(__loongarch64)
+	if (kobj_building_primary)
+		return (vmem_alloc(kobj_primary_arena, size, VM_SLEEP));
+#endif
 	/*
 	 * If we are running standalone in the
 	 * linker, we ask boot for memory.
@@ -4604,7 +4942,7 @@ kobj_alloc(size_t size, int flag)
 	 * once boot is mapped out or we allocate it
 	 * permanently using the dynamic data segment.
 	 */
-	if (standalone) {
+	if (standalone && !kobj_heap_ready) {
 #if defined(_OBP)
 		if (flag & (KM_TMP | KM_SCRATCH))
 			return (bop_temp_alloc(size, MINALIGN));
@@ -4632,6 +4970,9 @@ kobj_sync(void)
 {
 	struct modctl_list *lp, **lpp;
 
+#if defined(__loongarch64)
+	VERIFY(standalone && kobj_static_primary != NULL);
+#endif
 	/*
 	 * The module path can be set in /etc/system via 'moddir' commands
 	 */
@@ -4658,6 +4999,10 @@ kobj_sync(void)
 		for (lp = *lpp; lp != NULL; lp = lp->modl_next)
 			kobj_export_module(mod(lp));
 	}
+#if defined(__loongarch64)
+	standalone = 0;
+	kobj_restore_vectors();
+#endif
 }
 
 caddr_t

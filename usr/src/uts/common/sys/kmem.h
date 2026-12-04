@@ -114,6 +114,7 @@ extern pgcnt_t kmem_reapahead;
 extern size_t kmem_max_cached;
 
 extern void kmem_init(void);
+extern void kmem_init_early(void);
 extern void kmem_thread_init(void);
 extern void kmem_mp_init(void);
 extern void kmem_reap(void);

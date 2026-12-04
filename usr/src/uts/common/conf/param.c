@@ -532,6 +532,10 @@ char hw_provider[SYS_NMLN] = "";
 char architecture[] = "riscv64";
 char hw_provider[SYS_NMLN] = "";
 
+#elif defined(__loongarch64)
+char architecture[] = "loongarch64";
+char hw_provider[SYS_NMLN] = "";
+
 #else
 #error "unknown processor architecture"
 #endif

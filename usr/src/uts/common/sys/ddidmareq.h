@@ -384,7 +384,7 @@ typedef struct ddi_dma_lim {
 
 } ddi_dma_lim_t;
 
-#elif defined(__aarch64__) || defined(__riscv)
+#elif defined(__aarch64__) || defined(__riscv) || defined(__loongarch64)
 
 typedef struct ddi_dma_lim {
 	uint_t	dlim_addr_lo;

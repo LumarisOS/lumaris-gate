@@ -184,7 +184,7 @@ clock_tick_init_pre(void)
 	/*
 	 * Perform initialization in case multi-threading is chosen later.
 	 */
-	if (&create_softint != NULL) {
+	if (max_ncpus > 1 && &create_softint != NULL) {
 		clock_tick_intr = create_softint(LOCK_LEVEL,
 		    clock_tick_execute, (caddr_t)NULL);
 	}
@@ -192,9 +192,7 @@ clock_tick_init_pre(void)
 		ctp = (clock_tick_cpu_t *)buf;
 		clock_tick_cpu[i] = ctp;
 		mutex_init(&ctp->ct_lock, NULL, MUTEX_DEFAULT, NULL);
-		if (&create_softint != NULL) {
-			ctp->ct_intr = clock_tick_intr;
-		}
+		ctp->ct_intr = clock_tick_intr;
 		ctp->ct_pending = 0;
 	}
 
@@ -230,7 +228,7 @@ clock_tick_init_post(void)
 	 * If a platform does not provide create_softint() and invoke_softint(),
 	 * then we assume single threaded.
 	 */
-	if (&invoke_softint == NULL)
+	if (max_ncpus == 1 || &invoke_softint == NULL)
 		clock_tick_threshold = 0;
 
 	ASSERT(clock_tick_threshold >= 0);
@@ -655,7 +653,7 @@ clock_tick_cpu_setup(cpu_setup_t what, int cid, void *arg)
 		break;
 
 	case CPU_OFF:
-		if (&sync_softint != NULL)
+		if (max_ncpus > 1 && &sync_softint != NULL)
 			sync_softint(clock_tick_online_cpuset);
 		CPUSET_DEL(clock_tick_online_cpuset, cp->cpu_id);
 		clock_tick_total_cpus--;

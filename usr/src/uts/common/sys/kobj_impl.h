@@ -155,11 +155,19 @@ extern kdi_t kobj_kdi;
 
 struct bootops;
 
+#if defined(__loongarch64)
+extern int kobj_init_static_primary(struct bootops *, const char *,
+    struct module *);
+extern int kobj_load_boot_module(char *, struct module **);
+extern void kobj_free_boot_module(struct module *);
+#endif
+
 extern struct modctl_list *kobj_linkmaps[];
 
 extern char *kobj_kmdb_argv[];
 
 extern int kobj_mmu_pagesize;
+extern int kobj_resolve_module(struct module *);
 
 extern void kobj_init(void *romvec, void *dvec,
 	struct bootops *bootvec, val_t *bootaux);

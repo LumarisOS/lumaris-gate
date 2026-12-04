@@ -466,13 +466,9 @@ kstat_free(ekstat_t *e)
 	vmem_free(kstat_arena, e, e->e_size);
 }
 
-/*
- * Create various system kstats.
- */
 void
-kstat_init(void)
+kstat_init_early(void)
 {
-	kstat_t *ksp;
 	ekstat_t *e;
 	avl_tree_t *t = &kstat_avl_bykid;
 
@@ -490,6 +486,17 @@ kstat_init(void)
 		(void) vmem_xalloc(kstat_arena, e->e_size, KSTAT_ALIGN,
 		    0, 0, e, (char *)e + e->e_size,
 		    VM_NOSLEEP | VM_BESTFIT | VM_PANIC);
+}
+
+/*
+ * Create various system kstats.
+ */
+void
+kstat_init(void)
+{
+	kstat_t *ksp;
+
+	kstat_init_early();
 
 	/*
 	 * The mother of all kstats.  The first kstat in the system, which

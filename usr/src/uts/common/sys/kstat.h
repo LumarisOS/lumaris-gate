@@ -712,6 +712,7 @@ typedef struct kstat_timer {
 
 extern kid_t	kstat_chain_id;		/* bumped at each state change */
 extern void	kstat_init(void);	/* initialize kstat framework */
+extern void	kstat_init_early(void);
 
 /*
  * Adding and deleting kstats.

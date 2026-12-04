@@ -547,7 +547,7 @@ extern "C" {
 #define	_SOFT_HOSTID
 #define	_TLS_VARIANT 1
 
-#elif defined(__riscv) && __riscv_xlen == 64
+#elif (defined(__riscv) && __riscv_xlen == 64) || defined(__loongarch64)
 
 #define	_CACHE_LINE_SHIFT		6
 #define	_CACHE_LINE_SIZE		(1 << _CACHE_LINE_SHIFT)
@@ -588,6 +588,10 @@ extern "C" {
 #define	_RTC_CONFIG
 #define	_SOFT_HOSTID
 #define	_DONT_USE_1275_GENERIC_NAMES
+
+#if defined(__loongarch64)
+#define	_TLS_VARIANT 1
+#endif
 
 /*
  * #error is strictly ansi-C, but works as well as anything for K&R systems.

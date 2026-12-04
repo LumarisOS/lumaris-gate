@@ -2243,7 +2243,7 @@ static struct {
 	kstat_named_t ci_implementer;
 	kstat_named_t ci_partname;
 	kstat_named_t ci_revision;
-#elif !defined(__riscv)
+#elif !defined(__riscv) && !defined(__loongarch64)
 #error Unknown platform
 #endif
 } cpu_info_template = {
@@ -2280,7 +2280,7 @@ static struct {
 	{ "implementer",		KSTAT_DATA_STRING },
 	{ "part",			KSTAT_DATA_STRING },
 	{ "revision",			KSTAT_DATA_STRING },
-#elif !defined(__riscv)
+#elif !defined(__riscv) && !defined(__loongarch64)
 #error Unknown platform
 #endif
 };
@@ -2350,7 +2350,7 @@ cpu_info_kstat_update(kstat_t *ksp, int rw)
 	    cp->cpu_implementer);
 	kstat_named_setstr(&cpu_info_template.ci_partname, cp->cpu_partname);
 	kstat_named_setstr(&cpu_info_template.ci_revision, cp->cpu_revision);
-#elif !defined(__riscv)
+#elif !defined(__riscv) && !defined(__loongarch64)
 #error Unknown platform
 #endif
 

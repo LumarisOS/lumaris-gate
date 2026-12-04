@@ -496,7 +496,6 @@ bufs_read(int fd, caddr_t buf, size_t count)
 {
 	size_t i, j;
 	caddr_t	n;
-	int rcount;
 	fileid_t *filep;
 
 	if (!(filep = find_fp(fd))) {
@@ -524,7 +523,10 @@ bufs_read(int fd, caddr_t buf, size_t count)
 		} else {
 			/* If we need to reload the buffer, do so */
 			if ((j = filep->fi_count) == 0) {
-				(void) getblock(filep, buf, i, &rcount);
+				int rcount = 0;
+
+				if (getblock(filep, buf, i, &rcount) != 0)
+					return (-1);
 				i -= rcount;
 				buf += rcount;
 				filep->fi_offset += rcount;
@@ -644,7 +646,7 @@ bufs_open(char *filename, int flags __unused)
 	filep->fi_getblock = getblock_noopt;
 	filep->fi_flags = 0;
 
-	inode = find(filep, (char *)filename);
+	inode = find(filep, filep->fi_path);
 	if (inode == 0) {
 		if (bootrd_debug)
 			kobj_printf("open: cannot find %s\n", filename);

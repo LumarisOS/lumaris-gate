@@ -948,7 +948,7 @@ typedef struct ddi_dma_impl {
 	ndi_err_t	dmai_error;
 } ddi_dma_impl_t;
 
-#elif defined(__aarch64__) || defined(__riscv)
+#elif defined(__aarch64__) || defined(__riscv) || defined(__loongarch64)
 
 typedef struct ddi_dma_impl {
 	ddi_dma_cookie_t *dmai_cookie;

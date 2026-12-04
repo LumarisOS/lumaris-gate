@@ -194,7 +194,7 @@ thread_init(void)
 	 */
 	lwp_cache = kmem_cache_create("lwp_cache", sizeof (klwp_t),
 	    64, NULL, NULL, NULL, NULL, NULL, 0);
-#elif defined(__aarch64__) || defined(__riscv)
+#elif defined(__aarch64__) || defined(__riscv) || defined(__loongarch64)
 	thread_cache = kmem_cache_create("thread_cache", sizeof (kthread_t),
             PTR24_ALIGN, NULL, NULL, NULL, NULL, static_arena, 0);
         lwp_cache = kmem_cache_create("lwp_cache", sizeof (klwp_t),

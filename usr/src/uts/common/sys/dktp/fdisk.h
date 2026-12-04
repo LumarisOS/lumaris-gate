@@ -156,7 +156,8 @@ struct mboot {	/* master boot block */
 	ushort_t signature;
 };
 
-#if defined(__i386) || defined(__amd64) || defined(__aarch64__) || defined(__riscv)
+#if defined(__i386) || defined(__amd64) || defined(__aarch64__) || \
+    defined(__riscv) || defined(__loongarch64)
 
 /* Byte offset of the start of the partition table within the sector */
 #define	FDISK_PART_TABLE_START	446

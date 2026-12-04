@@ -1316,6 +1316,11 @@ pr_setrun(prnode_t *pnp, ulong_t flags)
 	kthread_t *t;
 	klwp_t *lwp;
 
+#if defined(__loongarch__)
+	if (flags & PRSTEP)
+		return (ENOTSUP);
+#endif
+
 	/*
 	 * Cannot set an lwp running if it is not stopped.
 	 * Also, no lwp other than the /proc agent lwp can
@@ -1984,6 +1989,11 @@ pr_watch(prnode_t *pnp, prwatch_t *pwp, int *unlocked)
 	int error;
 
 	*unlocked = 0;
+
+#if defined(__loongarch__)
+	if (wflags & (WA_READ | WA_WRITE | WA_EXEC))
+		return (ENOTSUP);
+#endif
 
 	/*
 	 * Can't apply to a system process.

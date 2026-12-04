@@ -238,7 +238,7 @@ struct dk_callback {
 #define	DKIOCHOTPLUGGABLE	(DKIOC|35)	/* is hotpluggable */
 
 #if defined(__i386) || defined(__amd64) || defined(__aarch64__) || \
-    defined(__riscv)
+    defined(__riscv) || defined(__loongarch64)
 /* ioctl to write extended partition structure into the disk */
 #define	DKIOCSETEXTPART	(DKIOC|46)
 #endif

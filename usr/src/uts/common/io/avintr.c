@@ -28,7 +28,10 @@
 
 #include <sys/param.h>
 #include <sys/cmn_err.h>
+#if !defined(__loongarch64)
 #include <sys/trap.h>
+#include <sys/x_call.h>
+#endif
 #include <sys/t_lock.h>
 #include <sys/avintr.h>
 #include <sys/kmem.h>
@@ -36,17 +39,19 @@
 #include <sys/systm.h>
 #include <sys/machsystm.h>
 #include <sys/sunddi.h>
-#include <sys/x_call.h>
 #include <sys/cpuvar.h>
 #include <sys/atomic.h>
 #include <sys/smp_impldefs.h>
 #include <sys/sdt.h>
 #include <sys/stack.h>
 #include <sys/ddi_impldefs.h>
+#if defined(__loongarch64)
+#include <sys/clock.h>
+#endif
 #ifdef __xpv
 #include <sys/evtchn_impl.h>
 #endif
-#if defined(__aarch64__)
+#if defined(__aarch64__) || defined(__loongarch64)
 #include <sys/ddi_intr_impl.h>
 #endif
 
@@ -153,7 +158,11 @@ kdi_av_set_softint_pending(int pri, av_softinfo_t *infop)
 {
 	CPUSET_ATOMIC_ADD(infop->av_pending, CPU->cpu_seqid);
 
+#if defined(__loongarch64)
+	la_softint_post(pri);
+#else
 	atomic_or_32((uint32_t *)&CPU->cpu_softinfo.st_pending, 1 << pri);
+#endif
 }
 
 /*
@@ -789,6 +798,7 @@ remove_av(void *intr_id, struct av_head *vectp, avfunc f, int pri_level,
  * implemented as a wrapper.  This allows tracing, while still providing a
  * way for kmdb to sneak in unmolested.
  */
+#if !defined(__loongarch64)
 void
 kdi_siron(void)
 {
@@ -851,6 +861,7 @@ siron_poke_cpu(cpuset_t poke)
 	xc_call(0, 0, 0, CPUSET2BV(poke), (xc_func_t)siron_poke_intr);
 #endif
 }
+#endif
 
 /*
  * Walk the autovector table for this vector, invoking each

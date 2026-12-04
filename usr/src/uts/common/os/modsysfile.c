@@ -1552,6 +1552,10 @@ setparams()
 			    BO_MAXOBJNAME, NULL);
 			break;
 		case MOD_ROOTDEV:
+#if defined(__loongarch64)
+			setbootpath(sysp->sys_ptr);
+			break;
+#endif
 		default:
 			break;
 		}

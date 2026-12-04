@@ -209,7 +209,7 @@ typedef struct {		/* kernel syscall set type */
 #if defined(__sparc)
 #define	__KERN_NAUXV_IMPL 20
 #elif defined(__i386) || defined(__amd64) || defined(__aarch64__) || \
-    defined(__riscv)
+    defined(__riscv) || defined(__loongarch64)
 #define	__KERN_NAUXV_IMPL 25
 #endif
 

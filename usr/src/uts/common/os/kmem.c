@@ -4327,28 +4327,9 @@ kmem_cache_init(int pass, int use_large_pages)
 	kmem_big_alloc_table_max = maxbuf >> KMEM_BIG_SHIFT;
 }
 
-void
-kmem_init(void)
+static void
+kmem_init_allocator(void)
 {
-	kmem_cache_t *cp;
-	int old_kmem_flags = kmem_flags;
-	int use_large_pages = 0;
-	size_t maxverify, minfirewall;
-
-	kstat_init();
-
-	/*
-	 * Don't do firewalled allocations if the heap is less than 1TB
-	 * (i.e. on a 32-bit kernel)
-	 * The resulting VM_NEXTFIT allocations would create too much
-	 * fragmentation in a small heap.
-	 */
-#if defined(_LP64)
-	maxverify = minfirewall = PAGESIZE / 2;
-#else
-	maxverify = minfirewall = ULONG_MAX;
-#endif
-
 	/* LINTED */
 	ASSERT(sizeof (kmem_cpu_cache_t) == KMEM_CPU_CACHE_SIZE);
 
@@ -4385,6 +4366,38 @@ kmem_init(void)
 	kmem_oversize_arena = vmem_create("kmem_oversize", NULL, 0, PAGESIZE,
 	    segkmem_alloc, segkmem_free, heap_arena, 0, VM_SLEEP);
 
+	kmem_cache_init(1, 0);
+}
+
+void
+kmem_init_early(void)
+{
+	kstat_init_early();
+	kmem_init_allocator();
+}
+
+void
+kmem_init(void)
+{
+	kmem_cache_t *cp;
+	int old_kmem_flags = kmem_flags;
+	int use_large_pages = 0;
+	size_t maxverify, minfirewall;
+
+	kstat_init();
+
+	/*
+	 * Don't do firewalled allocations if the heap is less than 1TB
+	 * (i.e. on a 32-bit kernel)
+	 * The resulting VM_NEXTFIT allocations would create too much
+	 * fragmentation in a small heap.
+	 */
+#if defined(_LP64)
+	maxverify = minfirewall = PAGESIZE / 2;
+#else
+	maxverify = minfirewall = ULONG_MAX;
+#endif
+
 	/*
 	 * Read /etc/system.  This is a chicken-and-egg problem because
 	 * kmem_flags may be set in /etc/system, but mod_read_system_file()
@@ -4393,7 +4406,7 @@ kmem_init(void)
 	 * caches we just created, and then create them all again in light
 	 * of the (possibly) new kmem_flags and other kmem tunables.
 	 */
-	kmem_cache_init(1, 0);
+	kmem_init_allocator();
 
 	mod_read_system_file(boothowto & RB_ASKNAME);
 

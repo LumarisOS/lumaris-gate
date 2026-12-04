@@ -572,7 +572,7 @@ segkp_get_internal(
 		/*
 		 * Load and lock an MMU translation for the page.
 		 */
-#if defined(__aarch64__)
+#if defined(__aarch64__) || defined(__loongarch__)
 		hat_memload(seg->s_as->a_hat, va, pp, (PROT_READ|PROT_WRITE|HAT_NOSYNC),
 		    ((flags & KPD_LOCKED) ? HAT_LOAD_LOCK : HAT_LOAD));
 #else

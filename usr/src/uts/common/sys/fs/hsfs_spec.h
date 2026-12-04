@@ -65,7 +65,7 @@ extern void	hs_parse_longdate(uchar_t *, struct timeval *);
 #if defined(__i386) || defined(__amd64) || defined(__aarch64__)
 #define	BOTH_SHORT(x)	(short)*((short *)x)
 #define	BOTH_INT(x)	(int)*((int *)x)
-#elif defined(__sparc) || defined(__riscv)
+#elif defined(__sparc) || defined(__riscv) || defined(__loongarch__)
 /*
  * SPARC machines requires that integer must
  * be in a full word boundary.	CD-ROM data aligns

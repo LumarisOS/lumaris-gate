@@ -930,7 +930,9 @@ asy_get_bus_type(dev_info_t *devinfo)
 	else if (strcmp(prop, "pci") == 0)
 		bustype = ASY_BUS_PCI;
 	else if (strcmp(prop, "pciex") == 0)
-		return (ASY_BUS_PCI);
+		bustype = ASY_BUS_PCI;
+	else if (strcmp(prop, "mmio") == 0)
+		bustype = ASY_BUS_MMIO;
 	else
 		bustype = ASY_BUS_UNKNOWN;
 
@@ -1028,6 +1030,8 @@ asy_get_io_regnum(dev_info_t *devinfo, struct asycom *asy)
 		return (asy_get_io_regnum_isa(devinfo, asy));
 	case ASY_BUS_PCI:
 		return (asy_get_io_regnum_pci(devinfo, asy));
+	case ASY_BUS_MMIO:
+		return (0);
 	default:
 		return (-1);
 	}
@@ -1582,6 +1586,9 @@ asyattach(dev_info_t *devi, ddi_attach_cmd_t cmd)
 
 		/* Parse property for tty modes */
 		asy_parse_mode(devi, asy);
+	} else if (ddi_prop_exists(DDI_DEV_T_ANY, devi, DDI_PROP_DONTPASS,
+	    "ignore-cd")) {
+		asy->asy_flags |= ASY_IGNORE_CD;
 	} else {
 		ASY_DPRINTF(asy, ASY_DEBUG_MODEM,
 		    "clear ASY_IGNORE_CD, clear RTS & DTR");

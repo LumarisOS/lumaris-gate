@@ -69,7 +69,8 @@
 /* Define normal state for CPU on different platforms. */
 #if defined(__x86)
 #define	CPU_IDLE_STATE_NORMAL		IDLE_STATE_C0
-#elif defined(__sparc) || defined(__aarch64__) || defined(__riscv)
+#elif defined(__sparc) || defined(__aarch64__) || defined(__riscv) || \
+    defined(__loongarch64)
 /*
  * At the time of this implementation IDLE_STATE_NORMAL is defined
  * in mach_startup.c, and not in a header file.  So if we find it is

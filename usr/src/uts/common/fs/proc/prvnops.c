@@ -601,7 +601,10 @@ static int pr_read_inval(), pr_read_as(), pr_read_status(),
 #if defined(__sparc)
 	pr_read_gwindows(), pr_read_asrs(),
 #endif
-	pr_read_piddir(), pr_read_pidfile(), pr_read_opagedata(),
+	pr_read_piddir(), pr_read_pidfile(),
+#if !defined(__loongarch__)
+	pr_read_opagedata(),
+#endif
 	pr_read_fdinfo();
 
 static int (*pr_read_function[PR_NFILES])() = {
@@ -658,7 +661,11 @@ static int (*pr_read_function[PR_NFILES])() = {
 	pr_read_secflags,	/* /proc/<pid>/secflags			*/
 	pr_read_pidfile,	/* old process file			*/
 	pr_read_pidfile,	/* old lwp file				*/
+#if defined(__loongarch__)
+	pr_read_inval,		/* old pagedata file			*/
+#else
 	pr_read_opagedata,	/* old pagedata file			*/
+#endif
 };
 
 /* ARGSUSED */
@@ -1427,6 +1434,7 @@ pr_read_pagedata(prnode_t *pnp, uio_t *uiop, cred_t *cr)
 	return (error);
 }
 
+#if !defined(__loongarch__)
 static int
 pr_read_opagedata(prnode_t *pnp, uio_t *uiop, cred_t *cr)
 {
@@ -1453,6 +1461,7 @@ pr_read_opagedata(prnode_t *pnp, uio_t *uiop, cred_t *cr)
 	prunlock(pnp);
 	return (error);
 }
+#endif
 
 static int
 pr_read_watch(prnode_t *pnp, uio_t *uiop, cred_t *cr)
@@ -3364,6 +3373,9 @@ prgetattr(vnode_t *vp, vattr_t *vap, int flags, cred_t *cr,
 		}
 		break;
 	case PR_OPAGEDATA:
+#if defined(__loongarch__)
+		vap->va_size = 0;
+#else
 		if ((p->p_flag & SSYS) || (as = p->p_as) == &kas)
 			vap->va_size = 0;
 		else {
@@ -3378,6 +3390,7 @@ prgetattr(vnode_t *vp, vattr_t *vap, int flags, cred_t *cr,
 			AS_LOCK_EXIT(as);
 			mutex_enter(&p->p_lock);
 		}
+#endif
 		break;
 	case PR_WATCH:
 		vap->va_size = avl_numnodes(&p->p_warea) *
@@ -6429,9 +6442,11 @@ prpoll(vnode_t *vp, short events, int anyyet, short *reventsp,
 	return (0);
 }
 
+#if !defined(__loongarch__)
 /* in prioctl.c */
 extern int prioctl(vnode_t *, int, intptr_t, int, cred_t *, int *,
 	caller_context_t *);
+#endif
 
 /*
  * /proc vnode operations vector
@@ -6441,7 +6456,9 @@ const fs_operation_def_t pr_vnodeops_template[] = {
 	VOPNAME_CLOSE,		{ .vop_close = prclose },
 	VOPNAME_READ,		{ .vop_read = prread },
 	VOPNAME_WRITE,		{ .vop_write = prwrite },
+#if !defined(__loongarch__)
 	VOPNAME_IOCTL,		{ .vop_ioctl = prioctl },
+#endif
 	VOPNAME_GETATTR,	{ .vop_getattr = prgetattr },
 	VOPNAME_ACCESS,		{ .vop_access = praccess },
 	VOPNAME_LOOKUP,		{ .vop_lookup = prlookup },

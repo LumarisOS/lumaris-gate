@@ -628,6 +628,8 @@ objfs_data_read(vnode_t *vp, uio_t *uio, int ioflag, cred_t *cr,
 
 #if defined(__aarch64__)
 		ehdr.e_machine = EM_AARCH64;
+#elif defined(__loongarch64)
+		ehdr.e_machine = EM_LOONGARCH;
 #elif defined(__riscv)
 		ehdr.e_machine = EM_RISCV;
 #elif defined(__sparc)

@@ -178,6 +178,8 @@ read_ramdisk(size_t off, size_t len)
 	/* return a dummy non-NULL pointer */
 	if (len == 0)
 		return ("");
+	if (len > UINT_MAX - first_block_offset - (DEV_BSIZE - 1))
+		return (NULL);
 
 	/* we have to read the stuff before the desired location as well */
 	len += first_block_offset;
@@ -270,7 +272,8 @@ scan_archive_hdr(const struct cpio_hdr *hdr, size_t off,
 	data = read_ramdisk(off + namesize, filesize);
 
 	/* either read failing is fatal */
-	if (path == NULL || data == NULL)
+	if (path == NULL || namesize == 0 || path[namesize - 1] != '\0' ||
+	    data == NULL)
 		return (-1);
 
 	if (strcmp(path, "TRAILER!!!") == 0)
@@ -365,7 +368,7 @@ static int
 bcpio_open(char *path, int flags __unused)
 {
 	static int filedes = 1;
-	struct cpio_file temp_file;
+	struct cpio_file temp_file = { 0 };
 	struct cpio_file *file;
 
 	if (find_filename(path, &temp_file) != 0)
