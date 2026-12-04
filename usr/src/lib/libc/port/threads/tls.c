@@ -374,7 +374,7 @@ slow_tls_get_addr(TLS_index *tls_index)
 		} else if (tlsp->tm_flags & TM_FLG_STATICTLS) {
 			/* static TLS is already allocated/initialized */
 #if _TLS_VARIANT == 1
-			base = ((caddr_t)self + sizeof (ulwp_t));
+			base = (caddr_t)(self + 1) + tlsp->tm_stattlsoffset;
 #else
 			base = (caddr_t)self - tlsp->tm_stattlsoffset;
 #endif
@@ -430,7 +430,7 @@ slow_tls_get_addr(TLS_index *tls_index)
 	return (base + tls_index->ti_tlsoffset);
 }
 
-#ifdef	TLS_GET_ADDR_IS_WRITTEN_IN_ASSEMBLER
+#if defined(TLS_GET_ADDR_IS_WRITTEN_IN_ASSEMBLER) || defined(__loongarch64)
 /*
  * For speed, we do not make reference to any static data in this function.
  * If necessary to do so, we do a tail call to slow_tls_get_addr().
@@ -449,7 +449,7 @@ __tls_get_addr(TLS_index *tls_index)
 
 	return (slow_tls_get_addr(tls_index));
 }
-#endif	/* TLS_GET_ADDR_IS_WRITTEN_IN_ASSEMBLER */
+#endif
 
 /*
  * This is called by _thrp_setup() to initialize the thread's static TLS.

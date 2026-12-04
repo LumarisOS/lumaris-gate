@@ -75,7 +75,7 @@ _start_crt(int argc, char **argv, void (*exit_handler)(void))
 #if defined(__x86) || defined(__aarch64__)
 	if (&_DYNAMIC != NULL)
 		(void) atexit(exit_handler);
-#elif defined(__sparc)
+#elif defined(__sparc) || defined(__loongarch64)
 	if (exit_handler != NULL)
 		(void) atexit(exit_handler);
 #endif

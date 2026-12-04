@@ -135,7 +135,33 @@ enum fp_trap_enable_type {	/* trap enable bits according to bit number */
 	fp_trap_denormalized	= 7
 };
 
-#endif	/* __aarch64__ */
+#elif defined(__loongarch64)
+
+enum fp_direction_type {
+	fp_nearest	= 0,
+	fp_tozero	= 1,
+	fp_positive	= 2,
+	fp_negative	= 3
+};
+
+enum fp_exception_type {
+	fp_inexact	= 0,
+	fp_underflow	= 1,
+	fp_overflow	= 2,
+	fp_division	= 3,
+	fp_invalid	= 4
+};
+#define	N_IEEE_EXCEPTION 5
+
+enum fp_trap_enable_type {
+	fp_trap_inexact		= 0,
+	fp_trap_underflow	= 1,
+	fp_trap_overflow	= 2,
+	fp_trap_division	= 3,
+	fp_trap_invalid		= 4
+};
+
+#endif
 
 enum fp_class_type {		/* floating-point classes */
 	fp_zero		= 0,

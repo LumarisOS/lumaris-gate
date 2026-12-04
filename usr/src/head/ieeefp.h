@@ -126,6 +126,17 @@ typedef	enum	fp_rnd {
 
 #endif
 
+#if defined(__loongarch64)
+
+typedef enum fp_rnd {
+	FP_RN = 0,
+	FP_RZ = 1,
+	FP_RP = 2,
+	FP_RM = 3
+} fp_rnd;
+
+#endif
+
 extern fp_rnd	fpsetround(fp_rnd);	/* set rounding mode, return previous */
 extern fp_rnd	fpgetround(void);	/* return current rounding mode */
 
@@ -184,6 +195,16 @@ extern fp_rnd	fpgetround(void);	/* return current rounding mode */
 #define	FP_X_UFL	0x04	/* underflow exception */
 #define	FP_X_DZ		0x02	/* divide-by-zero exception */
 #define	FP_X_IMP	0x01	/* imprecise (loss of precision) */
+
+#endif
+
+#if defined(__loongarch64)
+
+#define	FP_X_INV	0x10
+#define	FP_X_DZ		0x08
+#define	FP_X_OFL	0x04
+#define	FP_X_UFL	0x02
+#define	FP_X_IMP	0x01
 
 #endif
 

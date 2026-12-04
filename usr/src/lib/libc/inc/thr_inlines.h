@@ -75,6 +75,10 @@ _curthread(void)
 	    : [value] "=r"(__value)
 	    : [ul_tcb] "i" (offsetof(ulwp_t, ul_tcb))
 	    : "cc", "memory");
+#elif defined(__loongarch64)
+	ulwp_t *__tp;
+	__asm__ volatile ("move %0, $tp" : "=r" (__tp) :: "memory");
+	ulwp_t *__value = __tp - 1;
 #else
 #error	"port me"
 #endif
@@ -115,6 +119,11 @@ __curthread(void)
 	    : [ul_self] "i" (offsetof(ulwp_t, ul_self)),
 	      [tcb_ulwp] "i" (offsetof(tcb_t, tcb_ulwp))
 	    : "cc", "memory");
+#elif defined(__loongarch64)
+	ulwp_t *__tp;
+	__asm__ volatile ("move %0, $tp" : "=r" (__tp) :: "memory");
+	if (__tp != NULL)
+		__value = (__tp - 1)->ul_self;
 #else
 	__asm__ __volatile__(
 #if defined(__amd64)
@@ -146,6 +155,9 @@ stkptr(void)
 	register greg_t __value __asm__("sp");
 #elif defined(__aarch64__)
 	register greg_t __value __asm__("sp");
+#elif defined(__loongarch64)
+	greg_t __value;
+	__asm__ volatile ("move %0, $sp" : "=r" (__value));
 #else
 #error	"port me"
 #endif
@@ -169,6 +181,8 @@ set_lock_byte(volatile uint8_t *__lockp)
 #elif defined(__aarch64__)
 	/* XXXARM: this needs to be implemented properly */
 	__value = (uint8_t)__sync_lock_test_and_set(__lockp, 1);
+#elif defined(__loongarch64)
+	__value = __atomic_exchange_n(__lockp, 1, __ATOMIC_SEQ_CST);
 #else
 #error	"port me"
 #endif
@@ -199,6 +213,8 @@ atomic_swap_32(volatile uint32_t *__memory, uint32_t __value)
 	    : "r" (__memory), "r" (__value)
 	    : "cc");
 	return (__tmp2);
+#elif defined(__loongarch64)
+	return (__atomic_exchange_n(__memory, __value, __ATOMIC_SEQ_CST));
 #else
 #error	"port me"
 #endif
@@ -218,6 +234,10 @@ atomic_cas_32(volatile uint32_t *__memory, uint32_t __cmp, uint32_t __newvalue)
 	    "cas [%2], %3, %1"
 	    : "=m" (*__memory), "=&r" (__oldvalue)
 	    : "r" (__memory), "r" (__cmp), "1" (__newvalue));
+#elif defined(__loongarch64)
+	__oldvalue = __cmp;
+	(void) __atomic_compare_exchange_n(__memory, &__oldvalue, __newvalue,
+	    0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
 #else
 #error	"port me"
 #endif
@@ -244,6 +264,8 @@ atomic_inc_32(volatile uint32_t *__memory)
 	    : "=&r" (__tmp1), "=&r" (__tmp2), "=m" (*__memory)
 	    : "r" (__memory)
 	    : "cc");
+#elif defined(__loongarch64)
+	(void) __atomic_fetch_add(__memory, 1, __ATOMIC_SEQ_CST);
 #else
 #error	"port me"
 #endif
@@ -269,6 +291,8 @@ atomic_dec_32(volatile uint32_t *__memory)
 	    : "=&r" (__tmp1), "=&r" (__tmp2), "=m" (*__memory)
 	    : "r" (__memory)
 	    : "cc");
+#elif defined(__loongarch64)
+	(void) __atomic_fetch_sub(__memory, 1, __ATOMIC_SEQ_CST);
 #else
 #error	"port me"
 #endif
@@ -295,6 +319,8 @@ atomic_and_32(volatile uint32_t *__memory, uint32_t __bits)
 	    : "=&r" (__tmp1), "=&r" (__tmp2), "=m" (*__memory)
 	    : "r" (__memory), "r" (__bits)
 	    : "cc");
+#elif defined(__loongarch64)
+	(void) __atomic_fetch_and(__memory, __bits, __ATOMIC_SEQ_CST);
 #else
 #error	"port me"
 #endif
@@ -321,6 +347,8 @@ atomic_or_32(volatile uint32_t *__memory, uint32_t __bits)
 	    : "=&r" (__tmp1), "=&r" (__tmp2), "=m" (*__memory)
 	    : "r" (__memory), "r" (__bits)
 	    : "cc");
+#elif defined(__loongarch64)
+	(void) __atomic_fetch_or(__memory, __bits, __ATOMIC_SEQ_CST);
 #else
 #error	"port me"
 #endif
