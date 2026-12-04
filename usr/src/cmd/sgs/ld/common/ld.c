@@ -281,6 +281,7 @@ process_args(int argc, char *argv[], uchar_t *class_ret, Half *mach)
 	const char *targ_sparc = MSG_ORIG(MSG_TARG_SPARC);
 	const char *targ_x86 = MSG_ORIG(MSG_TARG_X86);
 	const char *targ_arm = MSG_ORIG(MSG_TARG_AARCH64);
+	const char *targ_loongarch = MSG_ORIG(MSG_TARG_LOONGARCH64);
 	uint8_t ar_class;
 	Half ar_mach;
 	char *pstr;
@@ -367,13 +368,16 @@ getmore:
 			} else if (strcasecmp(pstr, targ_x86) == 0) {
 				mach32 = EM_386;
 				mach64 = EM_AMD64;
-			} else if (strcasecmp(pstr, targ_arm) == 0) {
-				mach64 = EM_AARCH64;
+			} else if (strcasecmp(pstr, targ_arm) == 0 ||
+			    strcasecmp(pstr, targ_loongarch) == 0) {
+				mach64 = strcasecmp(pstr, targ_arm) == 0 ?
+				    EM_AARCH64 : EM_LOONGARCH;
 				if ((class != ELFCLASSNONE) &&
 				    (class != ELFCLASS64)) {
 					eprintf(0, ERR_FATAL,
 					    MSG_INTL(MSG_ERR_TARGNO32),
 					    pstr);
+					exit(EXIT_FAILURE);
 				}
 				class = ELFCLASS64;
 			} else {
@@ -505,7 +509,7 @@ getmore:
 	if (class == ELFCLASSNONE) {
 #if defined(__x86) || defined(__sparc)
 		class = ELFCLASS32;
-#elif defined(__aarch64__)
+#elif defined(__aarch64__) || defined(__loongarch64)
 		class = ELFCLASS64;
 #else
 #error Unknown platform

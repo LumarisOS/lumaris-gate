@@ -38,6 +38,7 @@
 #include	<stdio.h>
 #include	<alloca.h>
 #include	<debug.h>
+#include	<sys/elf_loongarch.h>
 #include	"msg.h"
 #include	"_libld.h"
 
@@ -1494,7 +1495,7 @@ ld_process_sym_reloc(Ofl_desc *ofl, Rel_desc *reld, Rel *reloc, Is_desc *isp,
 	ofl_flag_t	flags = ofl->ofl_flags;
 	Sym_desc	*sdp = reld->rel_sym;
 	Sym_aux		*sap;
-	Boolean		local;
+	Boolean		local, tls_ins;
 	Conv_inv_buf_t	inv_buf;
 
 	DBG_CALL(Dbg_reloc_in(ofl->ofl_lml, ELF_DBG_LD, ld_targ.t_m.m_mach,
@@ -1634,8 +1635,13 @@ ld_process_sym_reloc(Ofl_desc *ofl, Rel_desc *reld, Rel *reloc, Is_desc *isp,
 	/*
 	 * TLS symbols can only have TLS relocations.
 	 */
-	if ((ELF_ST_TYPE(sdp->sd_sym->st_info) == STT_TLS) &&
-	    (IS_TLS_INS(rtype) == 0)) {
+	tls_ins = IS_TLS_INS(rtype);
+	if (ELF_ST_TYPE(sdp->sd_sym->st_info) == STT_TLS &&
+	    ld_targ.t_m.m_mach == EM_LOONGARCH &&
+	    ((rtype >= R_LARCH_GOT_PC_LO12 && rtype <= R_LARCH_GOT64_PC_HI12) ||
+	    (rtype >= R_LARCH_GOT_LO12 && rtype <= R_LARCH_GOT64_HI12)))
+		tls_ins = TRUE;
+	if ((ELF_ST_TYPE(sdp->sd_sym->st_info) == STT_TLS) && !tls_ins) {
 		/*
 		 * The above test is relaxed if the target section is
 		 * non-allocable.
@@ -1665,7 +1671,7 @@ ld_process_sym_reloc(Ofl_desc *ofl, Rel_desc *reld, Rel *reloc, Is_desc *isp,
 	if (flags & FLG_OF_RELOBJ)
 		return (reloc_relobj(local, reld, ofl));
 
-	if (IS_TLS_INS(rtype))
+	if (tls_ins)
 		return (reloc_TLS(local, reld, ofl));
 
 	if (IS_GOT_OPINS(rtype)) {
@@ -2586,8 +2592,11 @@ do_sorted_outrelocs(Ofl_desc *ofl)
 	int		debug = 0;
 	uintptr_t	error = 1;
 	Boolean		remain_seen = FALSE;
+	Boolean		preserve_order = ld_targ.t_m.m_mach == EM_LOONGARCH &&
+	    (ofl->ofl_flags & FLG_OF_RELOBJ) != 0;
 
-	if ((sorted_list = libld_malloc((size_t)(sizeof (Reloc_list) *
+	if (!preserve_order &&
+	    (sorted_list = libld_malloc((size_t)(sizeof (Reloc_list) *
 	    ofl->ofl_reloccnt))) == NULL)
 		return (S_ERROR);
 
@@ -2614,7 +2623,7 @@ do_sorted_outrelocs(Ofl_desc *ofl)
 		 * If it's a PLT relocation we output it now in the
 		 * order that it was originally processed.
 		 */
-		if (orsp->rel_flags & FLG_REL_PLT) {
+		if (preserve_order || (orsp->rel_flags & FLG_REL_PLT)) {
 			if ((*ld_targ.t_mr.mr_perform_outreloc)
 			    (orsp, ofl, &remain_seen) == S_ERROR)
 				error = S_ERROR;
@@ -2650,6 +2659,9 @@ do_sorted_outrelocs(Ofl_desc *ofl)
 
 		sorted_list[index++].rl_rsp = orsp;
 	}
+
+	if (preserve_order)
+		return (error);
 
 	qsort(sorted_list, (size_t)ofl->ofl_reloccnt, sizeof (Reloc_list),
 	    (int (*)(const void *, const void *))reloc_compare);

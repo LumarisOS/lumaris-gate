@@ -72,3 +72,4 @@
 @ MSG_TARG_SPARC	"sparc"
 @ MSG_TARG_X86		"x86"
 @ MSG_TARG_AARCH64	"aarch64"
+@ MSG_TARG_LOONGARCH64	"loongarch64"

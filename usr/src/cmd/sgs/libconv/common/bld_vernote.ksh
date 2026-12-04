@@ -108,7 +108,7 @@ link_ver_string:
 EOF
 }
 
-build_aarch64note()
+build_gasnote()
 {
 	notestring="Solaris Link Editors: $release-$revision (illumos)"
 	#
@@ -173,8 +173,8 @@ if [[ $MACH = "sparc" ]]; then
 	build_sparcnote
 elif [[ $MACH = "i386" ]]; then
 	build_i386note
-elif [[ $MACH = "aarch64" ]]; then
-	build_aarch64note
+elif [[ $MACH = "aarch64" || $MACH = "loongarch64" ]]; then
+	build_gasnote
 else
 	echo "I don't know how to build a vernote.s for ${MACH}, so sorry"
 	exit 1

@@ -755,6 +755,7 @@ extern Sdf_desc		*sdf_find(const char *, APlist *);
 #define	ld_sym_spec		ld64_sym_spec
 #define	ld_targ			ld64_targ
 #define	ld_targ_init_aarch64	ld64_targ_init_aarch64
+#define	ld_targ_init_loongarch64	ld64_targ_init_loongarch64
 #define	ld_targ_init_sparc	ld64_targ_init_sparc
 #define	ld_targ_init_x86	ld64_targ_init_x86
 #define	ld_unwind_make_hdr	ld64_unwind_make_hdr
@@ -1005,6 +1006,9 @@ extern uintptr_t	ld_sym_spec(Ofl_desc *);
 
 extern Target		ld_targ;
 extern const Target	*ld_targ_init_aarch64(void);
+#ifdef _ELF64
+extern const Target	*ld_targ_init_loongarch64(void);
+#endif
 extern const Target	*ld_targ_init_sparc(void);
 extern const Target	*ld_targ_init_x86(void);
 

@@ -33,7 +33,7 @@ $if _sparc
 
 LOAD_SEGMENT data { ROUND = 0x2000 };
 
-$elif _x86 || _arm
+$elif _x86 || _arm || _loongarch
 
 LOAD_SEGMENT data { ROUND = 0x1000 };
 

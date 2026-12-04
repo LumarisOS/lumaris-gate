@@ -61,6 +61,7 @@ Target		ld_targ;
  */
 #if	defined(_ELF64)
 static char	def_Plibpath[] = "$SYSROOT/lib/64:$SYSROOT/usr/lib/64";
+static char	loongarch_Plibpath[] = "$SYSROOT/lib:$SYSROOT/usr/lib";
 #else
 static char	def_Plibpath[] = "$SYSROOT/usr/ccs/lib:$SYSROOT/lib:"
 	"$SYSROOT/usr/lib";
@@ -132,6 +133,9 @@ ld_init_target(Lm_list *lml, Half mach)
 #if defined(_ELF64)
 	case EM_AARCH64:
 		ld_targ = *ld_targ_init_aarch64();
+		break;
+	case EM_LOONGARCH:
+		ld_targ = *ld_targ_init_loongarch64();
 		break;
 #endif
 
@@ -294,8 +298,14 @@ ld_main(int argc, char **argv, Half mach)
 	 * no run-path has been specified (-R), see if the environment variable
 	 * is in use (historic).
 	 */
-	if (Plibpath == NULL)
-		Plibpath = def_Plibpath;
+	if (Plibpath == NULL) {
+#if defined(_ELF64)
+		if (ld_targ.t_m.m_mach == EM_LOONGARCH)
+			Plibpath = loongarch_Plibpath;
+		else
+#endif
+			Plibpath = def_Plibpath;
+	}
 
 	if (ofl->ofl_rpath == NULL) {
 		char	*rpath;

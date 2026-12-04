@@ -38,6 +38,7 @@
 #include	<string.h>
 #include	<unistd.h>
 #include	<debug.h>
+#include	<sys/elf_loongarch.h>
 #include	"msg.h"
 #include	"_libld.h"
 
@@ -3055,6 +3056,9 @@ update_oehdr(Ofl_desc * ofl)
 		 */
 		ehdr->e_machine = ofl->ofl_dehdr->e_machine;
 		ehdr->e_flags = ofl->ofl_dehdr->e_flags;
+		if (ehdr->e_machine == EM_LOONGARCH && ehdr->e_flags == 0 &&
+		    (ofl->ofl_flags & FLG_OF_DYNAMIC))
+			ehdr->e_flags = EF_LARCH_OBJABI_V1 | EF_LARCH_ABI_DOUBLE_FLOAT;
 
 		if (ehdr->e_machine != ld_targ.t_m.m_mach) {
 			if (ehdr->e_machine != ld_targ.t_m.m_machplus)

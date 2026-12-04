@@ -760,6 +760,7 @@
 @ MSG_STR_USPARC	"_sparc"
 @ MSG_STR_UX86		"_x86"
 @ MSG_STR_UARM		"_arm"
+@ MSG_STR_ULOONGARCH	"_loongarch"
 @ MSG_STR_TRUE		"true"
 
 @ MSG_STR_CDIR_ADD	"$add"
@@ -806,6 +807,7 @@
 @ MSG_SCN_FINI		".fini"
 @ MSG_SCN_FINIARRAY	".fini_array"
 @ MSG_SCN_GOT		".got"
+@ MSG_SCN_GOTPLT		".got.plt"
 @ MSG_SCN_GNU_LINKONCE	".gnu.linkonce."
 @ MSG_SCN_HASH		".hash"
 @ MSG_SCN_INDEX		".index"

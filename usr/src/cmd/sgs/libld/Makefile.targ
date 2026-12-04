@@ -74,6 +74,10 @@ pics/%_aarch64_64.o: $(KRTLD_AARCH64)/%.c
 		$(COMPILE.c) -o $@ -D_ELF64 -DDO_RELOC_LIBLD $<
 		$(POST_PROCESS_O)
 
+pics/%_loongarch64_64.o: $(KRTLD_LOONGARCH64)/%.c
+		$(COMPILE.c) -o $@ -D_ELF64 $<
+		$(POST_PROCESS_O)
+
 pics/%_x86_32.o: $(KRTLD_I386)/%.c
 		$(COMPILE.c) -o $@ -DDO_RELOC_LIBLD $<
 		$(POST_PROCESS_O)

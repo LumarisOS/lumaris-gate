@@ -30,4 +30,3 @@
 @ _END_
 
 @ MSG_PTH_RTLD_AARCH64	"/lib/ld.so.1"
-@ MSG_SCN_GOTPLT	".got.plt"
