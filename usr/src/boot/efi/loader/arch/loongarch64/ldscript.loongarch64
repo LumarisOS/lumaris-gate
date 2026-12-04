@@ -1,0 +1,18 @@
+OUTPUT_ARCH(loongarch)
+ENTRY(efi_main)
+
+SECTIONS
+{
+	. = 0x1000;
+	.text : { *(.text .text.*) }
+	.rodata ALIGN(0x1000) : { *(.rodata .rodata.*) }
+	.reloc ALIGN(0x1000) : {
+		LONG(ADDR(.text));
+		LONG(12);
+		SHORT(0);
+		SHORT(0);
+	}
+	.unexpected : { *(.data .data.* .bss .bss.* COMMON .got .got.*) }
+	ASSERT(SIZEOF(.unexpected) == 0, "EFI image must be position-independent")
+	/DISCARD/ : { *(.note* .comment .eh_frame*) }
+}
