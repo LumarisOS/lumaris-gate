@@ -58,6 +58,8 @@
 #define	ESHDR_DOF	2
 #define	ESHDR_STRTAB	3
 #define	ESHDR_SYMTAB	4
+
+#define	DT_LOONGARCH_FLAGS	(EF_LARCH_OBJABI_V1 | EF_LARCH_ABI_DOUBLE_FLOAT)
 #define	ESHDR_REL	5
 #define	ESHDR_NUM	6
 
@@ -375,21 +377,21 @@ prepare_elf64(dtrace_hdl_t *dtp, const dof_hdr_t *dof, dof_elf64_t *dep,
 		s = &dofs[dofrh->dofr_tgtsec];
 
 		for (j = 0; j < nrel; j++) {
+			uint_t type;
+
 			if ((mach == EM_386) || (mach == EM_AMD64)) {
-			rel->r_offset = s->dofs_offset +
-			    dofr[j].dofr_offset;
-			rel->r_info = ELF64_R_INFO(count + dep->de_global,
-			    R_AMD64_64);
+				type = R_AMD64_64;
 			} else if (mach == EM_AARCH64) {
-			rel->r_offset = s->dofs_offset +
-			    dofr[j].dofr_offset;
-			rel->r_info = ELF64_R_INFO(count + dep->de_global,
-			    R_AARCH64_ABS64);
+				type = R_AARCH64_ABS64;
+			} else if (mach == EM_LOONGARCH) {
+				type = R_LARCH_64;
 			} else {
-				const char *msg = "unknown target mach";
-				upanic(msg, strlen(msg));
+				static const char msg[] = "unknown target mach";
+				upanic(msg, sizeof (msg));
 			}
 
+			rel->r_offset = s->dofs_offset + dofr[j].dofr_offset;
+			rel->r_info = ELF64_R_INFO(count + dep->de_global, type);
 			sym->st_name = base + dofr[j].dofr_name - 1;
 			sym->st_value = 0;
 			sym->st_size = 0;
@@ -596,6 +598,10 @@ dump_elf64(dtrace_hdl_t *dtp, const dof_hdr_t *dof, int mach, int datamodel,
 	elf_file.ehdr.e_ident[EI_VERSION] = EV_CURRENT;
 	elf_file.ehdr.e_ident[EI_CLASS] = ELFCLASS64;
 	elf_file.ehdr.e_ident[EI_DATA] = datamodel;
+	if (mach == EM_LOONGARCH) {
+		elf_file.ehdr.e_ident[EI_OSABI] = ELFOSABI_SOLARIS;
+		elf_file.ehdr.e_flags = DT_LOONGARCH_FLAGS;
+	}
 	elf_file.ehdr.e_type = ET_REL;
 	elf_file.ehdr.e_machine = mach;
 	elf_file.ehdr.e_version = EV_CURRENT;
@@ -867,6 +873,51 @@ dt_modtext_aarch64(dtrace_hdl_t *dtp, char *p, int isenabled, GElf_Rela *rela,
 	return (0);
 }
 
+#define	DT_LARCH_OP_NOP		0x03400000
+#define	DT_LARCH_OP_RET		0x4c000020
+#define	DT_LARCH_OP_B		0x50000000
+#define	DT_LARCH_OP_BL		0x54000000
+#define	DT_LARCH_OP_ZERO_A0	0x00150004
+
+static int
+dt_modtext_loongarch64(Elf_Data *text, int isenabled, const GElf_Rela *rela)
+{
+	uint32_t insn, replacement;
+	char *site;
+
+	if ((rela->r_offset & (sizeof (insn) - 1)) != 0 ||
+	    rela->r_offset > text->d_size ||
+	    text->d_size - rela->r_offset < sizeof (insn) ||
+	    GELF_R_TYPE(rela->r_info) != R_LARCH_B26 || rela->r_addend != 0)
+		return (-1);
+
+	site = (char *)text->d_buf + rela->r_offset;
+	bcopy(site, &insn, sizeof (insn));
+	if (isenabled) {
+		if (insn == DT_LARCH_OP_ZERO_A0)
+			return (0);
+		if (insn != DT_LARCH_OP_BL)
+			return (-1);
+		replacement = DT_LARCH_OP_ZERO_A0;
+	} else {
+		switch (insn) {
+		case DT_LARCH_OP_NOP:
+		case DT_LARCH_OP_RET:
+			return (0);
+		case DT_LARCH_OP_B:
+			replacement = DT_LARCH_OP_RET;
+			break;
+		case DT_LARCH_OP_BL:
+			replacement = DT_LARCH_OP_NOP;
+			break;
+		default:
+			return (-1);
+		}
+	}
+	bcopy(&replacement, site, sizeof (replacement));
+	return (0);
+}
+
 /*PRINTFLIKE5*/
 static int
 dt_link_error(dtrace_hdl_t *dtp, Elf *elf, int fd, dt_link_pair_t *bufs,
@@ -967,6 +1018,11 @@ process_obj(dtrace_hdl_t *dtp, const char *obj, int *eprobesp, int mach)
 	if (ehdr.e_machine != emachine1 && ehdr.e_machine != emachine2) {
 		return (dt_link_error(dtp, elf, fd, bufs,
 		    "incorrect ELF machine type for object file: %s", obj));
+	}
+	if (mach == EM_LOONGARCH && (ehdr.e_flags != DT_LOONGARCH_FLAGS ||
+	    ehdr.e_ident[EI_DATA] != ELFDATA2LSB)) {
+		return (dt_link_error(dtp, elf, fd, bufs,
+		    "incorrect LoongArch ELF ABI for object file: %s", obj));
 	}
 
 	/*
@@ -1313,6 +1369,13 @@ process_obj(dtrace_hdl_t *dtp, const char *obj, int *eprobesp, int mach)
 				    eprobe, &rela, &off) != 0) {
 					goto err;
 				}
+			} else if (mach == EM_LOONGARCH) {
+				if (dt_modtext_loongarch64(data_tgt, eprobe,
+				    &rela) != 0) {
+					return (dt_link_error(dtp, elf, fd, bufs,
+					    "unsupported LoongArch probe site in %s at "
+					    "0x%llx", obj, (u_longlong_t)rela.r_offset));
+				}
 			} else {
 				static const char *msg = "unknown target ISA";
 				upanic(msg, strlen(msg));
@@ -1383,12 +1446,17 @@ dtrace_program_link(dtrace_hdl_t *dtp, dtrace_prog_t *pgp, uint_t dflags,
 		}
 #elif defined(__aarch64__)
 		mach = EM_AARCH64;
+#elif defined(__loongarch64)
+		mach = EM_LOONGARCH;
 #else
 #error Unknown platform
 #endif
 		datamodel = ELFDATA2LSB;
 	} else if (strcmp(dtp->dt_target, "aarch64") == 0) {
 		mach = EM_AARCH64;
+		datamodel = ELFDATA2LSB;
+	} else if (strcmp(dtp->dt_target, "loongarch64") == 0) {
+		mach = EM_LOONGARCH;
 		datamodel = ELFDATA2LSB;
 	} else if (strcmp(dtp->dt_target, "x86") == 0) {
 		if (dtp->dt_oflags & DTRACE_O_LP64) {
@@ -1400,6 +1468,10 @@ dtrace_program_link(dtrace_hdl_t *dtp, dtrace_prog_t *pgp, uint_t dflags,
 	} else {
 		return (dt_link_error(dtp, NULL, -1, NULL,
 		    "unknown target '%s'", dtp->dt_target));
+	}
+	if (mach == EM_LOONGARCH && !(dtp->dt_oflags & DTRACE_O_LP64)) {
+		return (dt_link_error(dtp, NULL, -1, NULL,
+		    "the LoongArch target requires a 64-bit data model"));
 	}
 
 	/*
