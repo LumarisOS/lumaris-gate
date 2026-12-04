@@ -1,0 +1,39 @@
+#include <sys/la_boot.h>
+
+OUTPUT_ARCH(loongarch)
+ENTRY(_start)
+
+PHDRS
+{
+	text PT_LOAD FLAGS(5);
+	rodata PT_LOAD FLAGS(4);
+	data PT_LOAD FLAGS(6);
+}
+
+SECTIONS
+{
+	. = LA_KERNEL_BASE + LA_PAGE_SIZE;
+	__text_start = .;
+	.text : AT(ADDR(.text) - LA_KERNEL_BASE) {
+		*(.text.boot)
+		stubs_base = .;
+		KEEP(*(.text.modstubs))
+		stubs_end = .;
+		*(.text .text.*)
+	} :text
+	__text_end = ALIGN(LA_PAGE_SIZE);
+	.rodata ALIGN(LA_PAGE_SIZE) : AT(ADDR(.rodata) - LA_KERNEL_BASE)
+	    { *(.rodata .rodata.*) } :rodata
+	__rodata_start = ADDR(.rodata);
+	__rodata_end = ALIGN(LA_PAGE_SIZE);
+	.data ALIGN(LA_PAGE_SIZE) : AT(ADDR(.data) - LA_KERNEL_BASE)
+	    { *(.data .data.* .sdata .sdata.*) } :data
+	__data_start = ADDR(.data);
+	.bss : AT(ADDR(.bss) - LA_KERNEL_BASE)
+	    { *(.bss .bss.* .sbss .sbss.* COMMON) } :data
+	__data_end = ALIGN(LA_PAGE_SIZE);
+	.unexpected : { *(.got .got.* .dynamic .rela.* .interp) } :data
+	ASSERT(SIZEOF(.unexpected) == 0, "bootstrap cannot have runtime relocations")
+	ASSERT(__data_end - LA_KERNEL_BASE <= LA_BOOT_MAX_IMAGE, "kernel exceeds loader limit")
+	/DISCARD/ : { *(.note* .comment .eh_frame*) }
+}
