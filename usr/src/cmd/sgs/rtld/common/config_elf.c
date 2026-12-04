@@ -293,7 +293,7 @@ elf_config(Rt_map *lmp)
 		if (status.st_size < sizeof (Rtc_head))
 			return (DBG_CONF_CORRUPT);
 		if ((id->id_class != M_CLASS) || (id->id_data != M_DATA) ||
-		    (id->id_machine != M_MACH))
+		    (RTC_ID_MACHINE(id) != M_MACH))
 			return (DBG_CONF_ABIMISMATCH);
 	}
 

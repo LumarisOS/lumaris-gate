@@ -256,12 +256,12 @@ scanconfig(Crle_desc * crle, Addr addr, int c_class)
 		 * ELFCLASS doesn't matter here, because we can
 		 * adjust for that, but byte order and machine type do.
 		 */
-		if ((id->id_data != M_DATA) || (id->id_machine != M_MACH)) {
+		if ((id->id_data != M_DATA) || (RTC_ID_MACHINE(id) != M_MACH)) {
 			(void) fprintf(stderr, MSG_INTL(MSG_ARG_WRONGARCH),
 			    crle->c_name, crle->c_confil,
 			    conv_ehdr_data(id->id_data, CONV_FMT_ALT_FILE,
 			    &inv_buf1),
-			    conv_ehdr_mach(id->id_machine, CONV_FMT_ALT_FILE,
+			    conv_ehdr_mach(RTC_ID_MACHINE(id), CONV_FMT_ALT_FILE,
 			    &inv_buf2),
 			    conv_ehdr_data(M_DATA, CONV_FMT_ALT_FILE,
 			    &inv_buf3),
@@ -344,7 +344,7 @@ scanconfig(Crle_desc * crle, Addr addr, int c_class)
 			    &inv_buf1),
 			    conv_ehdr_data(id->id_data, CONV_FMT_ALT_FILE,
 			    &inv_buf2),
-			    conv_ehdr_mach(id->id_machine, CONV_FMT_ALT_FILE,
+			    conv_ehdr_mach(RTC_ID_MACHINE(id), CONV_FMT_ALT_FILE,
 			    &inv_buf3));
 
 		/*

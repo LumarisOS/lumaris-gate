@@ -1413,7 +1413,7 @@ is_rtld_config(void)
 		id = (Rtc_id *) fbuf;
 		print_elf_class(id->id_class);
 		print_elf_datatype(id->id_data);
-		print_elf_machine(id->id_machine);
+		print_elf_machine(RTC_ID_MACHINE(id));
 		(void) printf("\n");
 		return (1);
 	}

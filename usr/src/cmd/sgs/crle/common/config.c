@@ -196,9 +196,15 @@ genconfig(Crle_desc *crle)
 	if (crle->c_flags & CRLE_ADDID) {
 		/* The contents of the Rtc_id are all known at compile time */
 		static const Rtc_id id_template = {
-			RTC_ID_MAG0, RTC_ID_MAG1, RTC_ID_MAG2, RTC_ID_MAG3,
-			M_CLASS, M_DATA, M_MACH,
-			{ 0, 0, 0, 0, 0, 0, 0, 0, 0 } };
+			.id_magic0 = RTC_ID_MAG0,
+			.id_magic1 = RTC_ID_MAG1,
+			.id_magic2 = RTC_ID_MAG2,
+			.id_magic3 = RTC_ID_MAG3,
+			.id_class = M_CLASS,
+			.id_data = M_DATA,
+			.id_machine = M_MACH & 0xff,
+			.id_machinehi = M_MACH >> 8
+		};
 
 		id = (Rtc_id *) addr;
 		*id = id_template;	/* Fill in the Rtc_id data */

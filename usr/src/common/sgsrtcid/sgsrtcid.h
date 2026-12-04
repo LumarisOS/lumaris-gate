@@ -58,8 +58,9 @@ typedef struct {
 	uchar_t	id_magic3;	/* RTC_ID_MAG3 */
 	uchar_t	id_class;	/* File class/capacity (ELFCLASS constant) */
 	uchar_t	id_data;	/* Data encoding (ELFDATA constant) */
-	uchar_t	id_machine;	/* Architecture (ELF EM_ constant) */
-	uchar_t	id_pad[9];	/* Ensure size is 16 bytes */
+	uchar_t	id_machine;	/* Low byte of ELF e_machine */
+	uchar_t	id_machinehi;	/* High byte of ELF e_machine */
+	uchar_t	id_pad[8];	/* Ensure size is 16 bytes */
 } Rtc_id;
 
 /*
@@ -73,20 +74,7 @@ CTASSERT(sizeof (Rtc_id) == 16);
 #define	RTC_ID_MAG2 'L'		/* Linker */
 #define	RTC_ID_MAG3 'C'		/* Configuration */
 
-/*
- * Ensure that the largest relevant machine constant will not grow beyond
- * maximum value representable by an unsigned byte without our
- * being alerted to it.
- *
- * This is a cop out because while e_machine has grown beyond this limit, the
- * machines illumos needs to describe have not and are unlikely to.
- *
- * A more complete implementation would introduce an id_machinehi into the
- * padding, to hold the high byte.
- */
-#if !defined(__x86) && !defined(__sparc__) && !defined(__aarch64__)
-#error "Ensure machine constant fits in a byte. Format may require revision."
-#endif
+#define	RTC_ID_MACHINE(id)	((id)->id_machine | ((id)->id_machinehi << 8))
 
 /*
  * Check the 4 bytes starting at the given address to see if
