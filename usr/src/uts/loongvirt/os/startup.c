@@ -1004,17 +1004,17 @@ boot_reloc_test(void)
 		la_boot_fail("module relocation mapping is not RW/NX");
 	for (size_t index = 0; index < sizeof (relocs) / sizeof (relocs[0]);
 	    index++) {
-		if (la_kobj_relocate(code, size, va, &relocs[index], target) != 0)
+		if (la_elf_relocate(code, size, va, &relocs[index], target) != 0)
 			la_boot_fail("module PCALA64 relocation");
 	}
-	if (la_kobj_relocate(code, size, va, &branch, va + (1ULL << 37)) == 0 ||
-	    la_kobj_relocate(code, size - 4, va, &branch,
+	if (la_elf_relocate(code, size, va, &branch, va + (1ULL << 37)) == 0 ||
+	    la_elf_relocate(code, size - 4, va, &branch,
 	    (uintptr_t)boot_reloc_target) == 0 ||
-	    la_kobj_relocate(code, size, va, &branch,
+	    la_elf_relocate(code, size, va, &branch,
 	    (uintptr_t)boot_reloc_target + 1) == 0 ||
-	    la_kobj_relocate(code, size, va, &branch,
+	    la_elf_relocate(code, size, va, &branch,
 	    (uintptr_t)boot_reloc_target) != 0 ||
-	    la_kobj_relocate(code, PAGESIZE, va, &pointer, target) != 0)
+	    la_elf_relocate(code, PAGESIZE, va, &pointer, target) != 0)
 		la_boot_fail("module CALL36 or absolute relocation");
 	bcopy(code + pointer.r_offset, &value, sizeof (value));
 	if (value != target - 4)

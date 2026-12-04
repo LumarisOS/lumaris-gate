@@ -1,8 +1,17 @@
+#include <sys/types.h>
+#include <sys/elf.h>
+#include <sys/elf_loongarch.h>
+#include <sys/byteorder.h>
+
+#ifdef _KERNEL
 #include <sys/kobj.h>
 #include <sys/la_reloc.h>
 #include <sys/param.h>
 #include <sys/sysmacros.h>
 #include <sys/systm.h>
+#else
+#include <strings.h>
+#endif
 
 #define	IMM12_MASK	0x003ffc00U
 #define	IMM16_MASK	0x03fffc00U
@@ -25,18 +34,18 @@ set_insn_bits(uint32_t *insn, uint32_t mask, uint32_t value)
 }
 
 static uint64_t
-pcala_offset(uint64_t target, uintptr_t pc)
+pcala_offset(uint64_t target, uint64_t pc)
 {
 	return (((target + 0x800) & ~0xfffULL) - (pc & ~0xfffULL));
 }
 
 int
-la_kobj_relocate(void *section, size_t size, uintptr_t va,
-    const Elf64_Rela *rela, uintptr_t symval)
+la_elf_relocate(void *section, size_t size, uint64_t va,
+    const Elf64_Rela *rela, uint64_t symval)
 {
 	const uint_t type = ELF64_R_TYPE(rela->r_info);
-	const uintptr_t offset = rela->r_offset;
-	const uintptr_t pc = va + offset;
+	const uint64_t offset = rela->r_offset;
+	const uint64_t pc = va + offset;
 	const uint64_t target = symval + (uint64_t)rela->r_addend;
 	uint64_t delta = target - pc;
 	uint8_t *field;
@@ -46,15 +55,37 @@ la_kobj_relocate(void *section, size_t size, uintptr_t va,
 	if (type == R_LARCH_NONE)
 		return (0);
 	width = type == R_LARCH_64 || type == R_LARCH_64_PCREL ||
+	    type == R_LARCH_ADD64 || type == R_LARCH_SUB64 ||
 	    type == R_LARCH_CALL36 ? 8 : 4;
 	if (offset > size || width > size - offset || pc < va)
 		return (-1);
 	field = (uint8_t *)section + offset;
 	switch (type) {
+	case R_LARCH_ADD64:
+	case R_LARCH_SUB64: {
+		uint64_t value;
+
+		bcopy(field, &value, sizeof (value));
+		value = LE_64(value);
+		value = LE_64(type == R_LARCH_ADD64 ? value + target :
+		    value - target);
+		bcopy(&value, field, sizeof (value));
+		return (0);
+	}
+	case R_LARCH_ADD32:
+	case R_LARCH_SUB32:
+		bcopy(field, &bits, sizeof (bits));
+		bits = LE_32(bits);
+		bits = type == R_LARCH_ADD32 ? bits + (uint32_t)target :
+		    bits - (uint32_t)target;
+		bits = LE_32(bits);
+		bcopy(&bits, field, sizeof (bits));
+		return (0);
 	case R_LARCH_64:
 	case R_LARCH_64_PCREL: {
 		uint64_t value = type == R_LARCH_64 ? target : delta;
 
+		value = LE_64(value);
 		bcopy(&value, field, sizeof (value));
 		return (0);
 	}
@@ -63,6 +94,7 @@ la_kobj_relocate(void *section, size_t size, uintptr_t va,
 		if (type == R_LARCH_32_PCREL && !fits_signed(delta, 32))
 			return (-1);
 		bits = type == R_LARCH_32 ? target : delta;
+		bits = LE_32(bits);
 		bcopy(&bits, field, sizeof (bits));
 		return (0);
 	}
@@ -70,6 +102,7 @@ la_kobj_relocate(void *section, size_t size, uintptr_t va,
 	if ((pc & 3) != 0)
 		return (-1);
 	bcopy(field, &insn, sizeof (insn));
+	insn = LE_32(insn);
 	switch (type) {
 	case R_LARCH_B16:
 	case R_LARCH_B21:
@@ -89,12 +122,14 @@ la_kobj_relocate(void *section, size_t size, uintptr_t va,
 		break;
 	case R_LARCH_CALL36:
 		bcopy(field + sizeof (insn), &next, sizeof (next));
+		next = LE_32(next);
 		if ((insn & 0xfe000000U) != PCADDU18I_OPCODE ||
 		    (next & 0xfc000000U) != JIRL_OPCODE ||
 		    (insn & 31) != ((next >> 5) & 31) || (delta & 3) != 0 ||
 		    !fits_signed(delta, 38) || !fits_signed(delta + 0x20000, 38))
 			return (-1);
 		set_insn_bits(&next, IMM16_MASK, (delta >> 2) << 10);
+		next = LE_32(next);
 		bcopy(&next, field + sizeof (insn), sizeof (next));
 		mask = IMM20_MASK;
 		bits = ((delta + 0x20000) >> 18) << 5;
@@ -147,10 +182,12 @@ la_kobj_relocate(void *section, size_t size, uintptr_t va,
 		return (-1);
 	}
 	set_insn_bits(&insn, mask, bits);
+	insn = LE_32(insn);
 	bcopy(&insn, field, sizeof (insn));
 	return (0);
 }
 
+#ifdef _KERNEL
 static boolean_t
 pcala_long(const Rela *relas, size_t count)
 {
@@ -225,7 +262,7 @@ relocate_section(const struct module *mp, const Shdr *section,
 		if (parts == 4 && section->sh_size - rela->r_offset < 16)
 			return (-1);
 		for (size_t part = 0; part < parts; part++) {
-			if (la_kobj_relocate((void *)va, section->sh_size, va,
+			if (la_elf_relocate((void *)va, section->sh_size, va,
 			    rela + part, value) != 0)
 				return (-1);
 		}
@@ -318,3 +355,4 @@ kobj_sync_instruction_memory(caddr_t addr, size_t size)
 	(void) size;
 	__asm__ volatile ("dbar 0; ibar 0" ::: "memory");
 }
+#endif

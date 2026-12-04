@@ -97,17 +97,29 @@ $(RELEASE_BUILD)NOT_RELEASE_BUILD=	$(POUND_SIGN)
 sparc_SPARC_BLD=
 i386_SPARC_BLD=		$(POUND_SIGN)
 aarch64_SPARC_BLD=	$(POUND_SIGN)
+loongarch64_SPARC_BLD=	$(POUND_SIGN)
 SPARC_BLD=		$($(MACH)_SPARC_BLD)
 
 sparc_INTEL_BLD=	$(POUND_SIGN)
 i386_INTEL_BLD=
 aarch64_INTEL_BLD=	$(POUND_SIGN)
+loongarch64_INTEL_BLD=	$(POUND_SIGN)
 INTEL_BLD=		$($(MACH)_INTEL_BLD)
 
 sparc_AARCH64_BLD=	$(POUND_SIGN)
 i386_AARCH64_BLD=	$(POUND_SIGN)
 aarch64_AARCH64_BLD=
+loongarch64_AARCH64_BLD=	$(POUND_SIGN)
 AARCH64_BLD=		$($(MACH)_AARCH64_BLD)
+
+sparc_LOONGARCH64_BLD=	$(POUND_SIGN)
+i386_LOONGARCH64_BLD=	$(POUND_SIGN)
+aarch64_LOONGARCH64_BLD=	$(POUND_SIGN)
+loongarch64_LOONGARCH64_BLD=
+LOONGARCH64_BLD=		$($(MACH)_LOONGARCH64_BLD)
+
+loongarch64_NOT_LOONGARCH64_BLD=	$(POUND_SIGN)
+NOT_LOONGARCH64_BLD=	$($(MACH)_NOT_LOONGARCH64_BLD)
 
 # XXXARM: So we can gate things off from the AArch64 build in development
 sparc_NOT_AARCH64_BLD=
@@ -150,6 +162,7 @@ BLD_JAVA_11=	$(POUND_SIGN)
 
 i386_GNUC_ROOT=		/usr/gcc/10
 aarch64_GNUC_ROOT=	/usr/gcc/10
+loongarch64_GNUC_ROOT=	/opt/loongarch64-illumos
 GNUC_ROOT=		$($(MACH)_GNUC_ROOT)
 GCCLIBDIR=		$(GNUC_ROOT)/lib
 GCCLIBDIR64=		$(GNUC_ROOT)/lib/$(MACH64)
@@ -354,6 +367,7 @@ INS.pyfile=	$(RM) $@; $(SED) \
 sparc_MACH64=	sparcv9
 i386_MACH64=	amd64
 aarch64_MACH64=	aarch64
+loongarch64_MACH64=	loongarch64
 MACH64=		$($(MACH)_MACH64)
 
 sparc_MACH32=	sparcv7
@@ -361,16 +375,19 @@ i386_MACH32=	i86
 # We have no support for 32bit arm, but it proves necessary in the build to
 # have MACH32 set to _something_ to avoid rule collisions when it is empty
 aarch64_MACH32=	aarch32
+loongarch64_MACH32=	loongarch32
 MACH32=		$($(MACH)_MACH32)
 
 sparc_BUILD64=
 i386_BUILD64=
 aarch64_BUILD64=
+loongarch64_BUILD64=
 BUILD64=	$($(MACH)_BUILD64)
 
 sparc_BUILD32=
 i386_BUILD32=
 aarch64_BUILD32=	$(POUND_SIGN)
+loongarch64_BUILD32=	$(POUND_SIGN)
 BUILD32=		$($(MACH)_BUILD32)
 
 #
@@ -548,6 +565,8 @@ amd64_CFLAGS=	$(amd64_XARCH)
 # tls-dialect -- need an implementation of TLSDESC
 aarch64_CFLAGS=	$(aarch64_XARCH) -_gcc=-mno-outline-atomics \
 	-_gcc=-mtls-dialect=trad
+loongarch64_CFLAGS=	-_gcc=-march=la64v1.0 -_gcc=-mabi=lp64d \
+	-_gcc=-mno-relax -_gcc=-mtls-dialect=trad
 
 $(MACH)_ASFLAGS=	$($(MACH)_CFLAGS)
 $(MACH64)_ASFLAGS=	$($(MACH64)_CFLAGS)
@@ -561,6 +580,7 @@ sparcv9_COPTFLAG=	-xO3
 i386_COPTFLAG=		-O
 amd64_COPTFLAG=		-xO3
 aarch64_COPTFLAG=	-O
+loongarch64_COPTFLAG=	-O
 
 COPTFLAG= $($(MACH)_COPTFLAG)
 COPTFLAG64= $($(MACH64)_COPTFLAG)
@@ -590,6 +610,7 @@ CTF_FLAGS_i386	= $(CCGDEBUG) $(CSTD)
 CTF_FLAGS_sparcv9	= $(CTF_FLAGS_sparc)
 CTF_FLAGS_amd64		= $(CTF_FLAGS_i386) $(SAVEARGS)
 CTF_FLAGS_aarch64	= $(CCGDEBUG) $(CSTD) $(SAVEARGS)
+CTF_FLAGS_loongarch64	= $(CCGDEBUG) $(CSTD)
 
 CTF_FLAGS_32	=	$(CTF_FLAGS_$(MACH))
 CTF_FLAGS_64	=	$(CTF_FLAGS_$(MACH64))
@@ -717,12 +738,14 @@ sparcv9_CCFLAGS=	$(sparcv9_XARCH) $(CCERRWARN)
 i386_CCFLAGS=		$(i386_XARCH) $(CCERRWARN)
 amd64_CCFLAGS=		$(amd64_XARCH) $(CCERRWARN)
 aarch64_CCFLAGS=	$(aarch64_XARCH) -_gcc=-mno-outline-atomics $(CCERRWARN)
+loongarch64_CCFLAGS=	$(loongarch64_CFLAGS) $(CCERRWARN)
 
 sparc_CCOPTFLAG=	-O
 sparcv9_CCOPTFLAG=	-O
 i386_CCOPTFLAG=		-O
 amd64_CCOPTFLAG=	-O
 aarch64_CCOPTFLAG=	-O -g1
+loongarch64_CCOPTFLAG=	-O -g1
 
 CCOPTFLAG=	$($(MACH)_CCOPTFLAG)
 CCOPTFLAG64=	$($(MACH64)_CCOPTFLAG)
@@ -780,15 +803,18 @@ LDLIBS64 =	$(ENVLDLIBS1:%=%/$(MACH64)) \
 # XXXARM: We're not multilib, so these both go to the same place, but this
 # needs to be managed more tidily
 $(AARCH64_BLD)LDLIBS64 = $(LDLIBS32)
+$(LOONGARCH64_BLD)LDLIBS64 = $(LDLIBS32)
 
 sparc_LD_TARGET =	$(MACH)
 i386_LD_TARGET =	x86
 aarch64_LD_TARGET =	$(MACH)
+loongarch64_LD_TARGET =	loongarch64
 LD_TARGET =	-z target=$($(MACH)_LD_TARGET)
 LD_TARGET64 =	-z target=$($(MACH)_LD_TARGET)
 
 i386_DTRACE_TARGET=	x86
 aarch64_DTRACE_TARGET=	aarch64
+loongarch64_DTRACE_TARGET=	loongarch64
 DTRACE_TARGET=		-x target=$($(MACH)_DTRACE_TARGET) -32
 DTRACE_TARGET_64=	-x target=$($(MACH)_DTRACE_TARGET) -64
 
@@ -845,6 +871,7 @@ NATIVE_MACH=		$(MACH:amd64=i386)
 i386_NATIVE_MACH64=	amd64
 sparc_NATIVE_MACH64=	sparcv9
 aarch64_NATIVE_MACH64=	aarch64
+loongarch64_NATIVE_MACH64=	loongarch64
 NATIVE_MACH64=		$($(NATIVE_MACH)_MACH64)
 
 # Define native compilation macros
@@ -868,6 +895,8 @@ i386_PRIMARY_CC=	gcc10,$(i386_GNUC_ROOT)/bin/gcc,gnu
 i386_PRIMARY_CCC=	gcc10,$(i386_GNUC_ROOT)/bin/g++,gnu
 aarch64_PRIMARY_CC=	gcc10,$(aarch64_GNUC_ROOT)/bin/gcc,gnu
 aarch64_PRIMARY_CCC=	gcc10,$(aarch64_GNUC_ROOT)/bin/g++,gnu
+loongarch64_PRIMARY_CC=	gcc,$(loongarch64_GNUC_ROOT)/bin/loongarch64-illumos-gcc,gnu
+loongarch64_PRIMARY_CCC=	gcc,$(loongarch64_GNUC_ROOT)/bin/loongarch64-illumos-g++,gnu
 
 CW_CC_COMPILERS=	$($(MACH)_PRIMARY_CC:%=--primary %) \
 			$($(MACH)_SHADOW_CCS:%=--shadow %)
@@ -989,6 +1018,7 @@ sparcv9_C_PICFLAGS =	-fpic
 i386_C_PICFLAGS =	-fpic
 amd64_C_PICFLAGS =	-fpic
 aarch64_C_PICFLAGS =	-fpic
+loongarch64_C_PICFLAGS =	-fpic
 C_PICFLAGS =		$($(MACH)_C_PICFLAGS)
 C_PICFLAGS64 =		$($(MACH64)_C_PICFLAGS)
 
@@ -997,6 +1027,7 @@ sparcv9_C_BIGPICFLAGS =	-fPIC
 i386_C_BIGPICFLAGS =	-fPIC
 amd64_C_BIGPICFLAGS =	-fPIC
 aarch64_C_BIGPICFLAGS =	-fPIC
+loongarch64_C_BIGPICFLAGS = -fPIC
 C_BIGPICFLAGS =		$($(MACH)_C_BIGPICFLAGS)
 C_BIGPICFLAGS64 =	$($(MACH64)_C_BIGPICFLAGS)
 
@@ -1007,6 +1038,7 @@ sparcv9_CC_PICFLAGS =	-_gcc=-fPIC
 i386_CC_PICFLAGS =	-_gcc=-fpic
 amd64_CC_PICFLAGS =	-_gcc=-fpic
 aarch64_CC_PICFLAGS =	-_gcc=-fpic
+loongarch64_CC_PICFLAGS = -_gcc=-fpic
 CC_PICFLAGS =		$($(MACH)_CC_PICFLAGS)
 CC_PICFLAGS64 =		$($(MACH64)_CC_PICFLAGS)
 
@@ -1127,6 +1159,7 @@ PKGPUBLISHER_NONREDIST=	on-extra
 i386_HAVE_CLOSED_BINS=
 sparc_HAVE_CLOSED_BINS=
 aarch64_HAVE_CLOSED_BINS=$(POUND_SIGN)
+loongarch64_HAVE_CLOSED_BINS=$(POUND_SIGN)
 HAVE_CLOSED_BINS=$($(MACH)_HAVE_CLOSED_BINS)
 
 # Allow suffix rules like the below for .S as well as .s

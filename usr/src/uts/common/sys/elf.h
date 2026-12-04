@@ -1052,6 +1052,10 @@ int	elfheadcheck(unsigned char, Elf32_Half, Elf32_Word);
 #include <sys/elf_amd64.h>
 #endif
 
+#if defined(ELF_TARGET_ALL) || defined(ELF_TARGET_LOONGARCH)
+#include <sys/elf_loongarch.h>
+#endif
+
 #if defined(ELF_TARGET_ALL) || defined(ELF_TARGET_RISCV)
 #include <sys/elf_riscv.h>
 #endif

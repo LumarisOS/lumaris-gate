@@ -225,6 +225,7 @@ CHKHDRS=			\
 	elf.h			\
 	elf_386.h		\
 	elf_aarch64.h		\
+	elf_loongarch.h		\
 	elf_riscv.h		\
 	elf_SPARC.h		\
 	elf_notes.h		\
