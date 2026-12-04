@@ -52,7 +52,7 @@
 #include <machdep.h>
 #include <rtc.h>
 #include <debug.h>
-#include <msg.h>
+#include <sgsmsg.h>
 #include <libc_int.h>
 
 #ifdef	__cplusplus

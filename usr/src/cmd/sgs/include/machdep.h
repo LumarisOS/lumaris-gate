@@ -46,6 +46,10 @@
 
 #include <aarch64/machdep_aarch64.h>
 
+#elif defined(__loongarch64)
+
+#include <loongarch64/machdep_loongarch64.h>
+
 #else
 
 #error "machdep.h does not understand current machine"

@@ -34,6 +34,7 @@
 #include	<synch.h>
 #include	<debug.h>
 #include	"_rtld.h"
+#include	"msg.h"
 
 /*
  * Declarations of global variables used in ld.so.

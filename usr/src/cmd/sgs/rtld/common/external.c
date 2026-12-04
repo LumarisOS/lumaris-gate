@@ -189,6 +189,7 @@
 #include <fcntl.h>
 #include "_elf.h"
 #include "_rtld.h"
+#include "msg.h"
 
 /*
  * This interface provides the unified process model communication between

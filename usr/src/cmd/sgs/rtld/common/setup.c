@@ -550,7 +550,10 @@ setup(char **envp, auxv_t *auxv, Word _flags, char *_platform, int _syspagsz,
 			 * as is.  Addresses within shared objects must be added
 			 * to the process's base address.
 			 */
-			ehdr = (Ehdr *)((Addr)phdr - phdr->p_offset);
+			if (phdr->p_type == PT_PHDR)
+				ehdr = (Ehdr *)((Addr)phdr - phdr->p_offset);
+			else
+				ehdr = (Ehdr *)((Addr)phdr - sizeof (*ehdr));
 			phsize = ehdr->e_phentsize;
 			if (ehdr->e_type == ET_DYN)
 				base = (Addr)ehdr;

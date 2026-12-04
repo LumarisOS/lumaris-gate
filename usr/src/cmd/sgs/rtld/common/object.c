@@ -38,6 +38,7 @@
 #include	"_rtld.h"
 #include	"_audit.h"
 #include	"_elf.h"
+#include	"msg.h"
 
 static Rt_map	*olmp = NULL;
 static Alist	*mpalp = NULL;
