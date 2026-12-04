@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+if (( $# != 1 && $# != 3 )); then
+	printf 'Usage: %s esp.img [firmware-code.fd firmware-vars.fd]\n' "$0" >&2
+	exit 2
+fi
+
+runner=$(dirname -- "$0")/run-loongarch64-qemu
+image=$1
+shift
+cross=${CROSS_COMPILE:-loongarch64-linux-gnu-}
+kernel=::/platform/loongvirt/kernel/unix
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+
+mcopy -i "$image" "$kernel" "$scratch/unix"
+"${cross}objcopy" --strip-all "$scratch/unix" "$scratch/stripped"
+cp -- "$scratch/unix" "$scratch/bad-shoff"
+printf '\377\377\377\377\377\377\377\377' | \
+    dd of="$scratch/bad-shoff" bs=1 seek=40 conv=notrunc status=none
+
+for variant in stripped bad-shoff; do
+	cp -- "$image" "$scratch/esp.img"
+	mcopy -o -i "$scratch/esp.img" "$scratch/$variant" "$kernel"
+	if "$runner" --test "$scratch/esp.img" "$@" >"$scratch/serial.log" 2>&1 ||
+	    ! grep -Fq 'Cannot load LoongArch unix ELF' "$scratch/serial.log" ||
+	    grep -Fq 'Lumaris: leaving EFI boot services' "$scratch/serial.log"; then
+		cat "$scratch/serial.log" >&2
+		printf 'Invalid unix symbol metadata was not rejected: %s\n' "$variant" >&2
+		exit 1
+	fi
+	printf 'Invalid unix symbol metadata rejected: %s\n' "$variant"
+done

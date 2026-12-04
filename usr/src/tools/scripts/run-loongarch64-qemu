@@ -1,0 +1,214 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+test_boot=false
+test_archive=false
+test_gate=false
+if [[ ${1:-} == --test || ${1:-} == --test-archive || ${1:-} == --test-gate ]]; then
+	test_boot=true
+	if [[ $1 == --test-archive ]]; then
+		test_archive=true
+	elif [[ $1 == --test-gate ]]; then
+		test_gate=true
+	fi
+	shift
+fi
+if (( $# != 1 && $# != 3 )); then
+	printf 'Usage: %s [--test|--test-archive|--test-gate] esp.img [firmware-code.fd firmware-vars.fd]\n' "$0" >&2
+	exit 2
+fi
+
+esp=$1
+code=${2:-/usr/share/qemu-efi-loongarch64/QEMU_EFI.fd}
+vars=${3:-/usr/share/qemu-efi-loongarch64/QEMU_VARS.fd}
+root_disk=${QEMU_ROOT_DISK:-}
+root_writable=${QEMU_ROOT_WRITABLE:-0}
+zfs_dataset=${QEMU_ROOT_ZFS_DATASET:-}
+if [[ -n $zfs_dataset && ( -z $root_disk || $root_writable != 1 ) ]]; then
+	printf 'QEMU_ROOT_ZFS_DATASET requires a writable QEMU_ROOT_DISK.\n' >&2
+	exit 2
+fi
+case $root_writable in
+	0) root_readonly=on ;;
+	1) root_readonly=off ;;
+	*) printf 'QEMU_ROOT_WRITABLE must be 0 or 1.\n' >&2; exit 2 ;;
+esac
+images=("$esp" "$code" "$vars")
+if [[ -n $root_disk ]]; then
+	images+=("$root_disk")
+fi
+for image in "${images[@]}"; do
+	if [[ ! -f $image || ! -r $image ]]; then
+		printf 'Cannot read disk or firmware image: %s\n' "$image" >&2
+		exit 2
+	fi
+done
+
+timeout=${QEMU_TIMEOUT:-60}
+if [[ ! $timeout =~ ^[1-9][0-9]{0,5}$ ]]; then
+	printf 'QEMU_TIMEOUT must be a positive integer (seconds).\n' >&2
+	exit 2
+fi
+cpus=${QEMU_CPUS:-1}
+if [[ ! $cpus =~ ^[1-9][0-9]{0,2}$ ]] || (( cpus > 256 )); then
+	printf 'QEMU_CPUS must be between 1 and 256.\n' >&2
+	exit 2
+fi
+
+scratch=$(mktemp -d)
+qemu_pid=
+cleanup() {
+	if [[ -n $qemu_pid ]]; then
+		kill -KILL "$qemu_pid" 2>/dev/null || true
+		wait "$qemu_pid" 2>/dev/null || true
+	fi
+	rm -rf -- "$scratch"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+cp -- "$vars" "$scratch/vars.fd"
+chmod u+w "$scratch/vars.fd"
+qemu=("${QEMU:-qemu-system-loongarch64}" -machine virt,acpi=on -cpu la464
+    -accel tcg -m "${QEMU_MEMORY:-1024}" -smp "$cpus" -nodefaults -display none
+    -monitor none -serial stdio -no-reboot
+    -drive "if=pflash,unit=0,format=raw,readonly=on,file=${code//,/,,}"
+    -drive "if=pflash,unit=1,format=raw,file=${scratch//,/,,}/vars.fd"
+    -drive "if=none,id=esp,format=raw,readonly=on,file=${esp//,/,,}"
+    -device virtio-blk-pci,drive=esp,bootindex=0)
+if [[ -n $root_disk ]]; then
+	qemu+=(-drive "if=none,id=rootdisk,format=raw,readonly=$root_readonly,file=${root_disk//,/,,}"
+	    -device virtio-blk-pci,drive=rootdisk,disable-legacy=on,addr=2)
+fi
+
+if ! $test_boot; then
+	"${qemu[@]}"
+	exit
+fi
+
+log=$scratch/serial.log
+if $test_gate; then
+	block_root_pattern='^root on /pci@20000000/pci1af4,1042@2/blkdev@0,0:[^ ]+ fstype '
+	root_mounted() {
+		if [[ -n $zfs_dataset ]]; then
+			grep -Fxq "root on $zfs_dataset fstype zfs"$'\r' "$log" &&
+			    grep -Fq 'Lumaris: Gate writable ZFS root probe passed' "$log"
+		else
+			[[ -z $root_disk ]] || grep -Eq "$block_root_pattern" "$log"
+		fi
+	}
+	mkfifo "$scratch/serial-in"
+	exec {serial_in}<>"$scratch/serial-in"
+	"${qemu[@]}" <&"$serial_in" >"$log" 2>&1 &
+	qemu_pid=$!
+	deadline=$((SECONDS + timeout))
+	sent=false
+	while (( SECONDS < deadline )); do
+		if ! $sent && grep -Fq 'Lumaris: Gate serial probe ready' "$log"; then
+			sleep 0.3
+			printf 'illumos\n' >&"$serial_in"
+			sent=true
+		fi
+		if grep -Fq 'Lumaris: entering Gate main' "$log" &&
+		    grep -Fq 'Lumaris: Gate loaded specfs, devfs, dev and procfs' "$log" &&
+		    grep -Eq 'loongvirt PCI .* pci1af4,(1001|1042): [1-9][0-9]* MMIO BARs' "$log" &&
+		    root_mounted &&
+		    grep -Fq 'Lumaris: Gate serial probe passed' "$log" &&
+		    grep -Fq 'Lumaris: Gate signal and syscall restart probe passed' "$log" &&
+		    grep -Fq 'Lumaris: Gate startup filesystems probe passed' "$log" &&
+		    { [[ $root_writable == 0 ]] || ! grep -Eq "${block_root_pattern}ufs([[:space:]]|$)" "$log" ||
+		        grep -Fq 'Lumaris: Gate writable UFS root probe passed' "$log"; } &&
+		    grep -Fq 'Lumaris: Gate crt1 and syscall probe passed' "$log" &&
+		    grep -Fq 'Lumaris: Gate libc clock and CPU fast traps passed' "$log" &&
+		    grep -Fq 'Lumaris: Gate libc context resume passed' "$log" &&
+		    grep -Fq 'Lumaris: Gate libc fork, COW and wait passed' "$log" &&
+		    grep -Fq 'Lumaris: Gate libc jump and FP environment passed' "$log" &&
+		    grep -Fq 'Lumaris: Gate LWP and ELF TLS probe passed' "$log" &&
+		    grep -Fq 'Lumaris: Gate SI_ARCHITECTURE=loongarch64' "$log" &&
+		    grep -Fq 'Lumaris: Gate console session probe passed' "$log" &&
+		    grep -Fq 'Lumaris: Gate ELF interpreter probe passed' "$log" &&
+		    { [[ $root_writable == 0 || -z $root_disk ]] ||
+		        grep -Fxq 'Lumaris: halted by Gate'$'\r' "$log"; }; then
+			cat "$log"
+			exit 0
+		fi
+		if ! kill -0 "$qemu_pid" 2>/dev/null ||
+		    grep -Eq '^panic|Lumaris: (bootstrap failed|unexpected trap|Gate (console session|startup filesystems|ELF interpreter|shutdown) probe failed)' "$log"; then
+			break
+		fi
+		sleep 0.1
+	done
+	cat "$log"
+	if [[ -n $zfs_dataset ]] && ! root_mounted; then
+		printf 'Expected a writable ZFS root on %s.\n' "$zfs_dataset" >&2
+	elif [[ -n $root_disk ]] && ! root_mounted; then
+		printf 'The VirtIO root test expects a verbose Gate boot with the root filesystem on PCI slot 2.\n' >&2
+	fi
+	printf 'LoongArch64 Gate boot or native user-mode probe failed.\n' >&2
+	exit 1
+fi
+
+"${qemu[@]}" >"$log" 2>&1 &
+qemu_pid=$!
+deadline=$((SECONDS + timeout))
+while (( SECONDS < deadline )); do
+	if grep -Fq 'Lumaris: loongarch64 bootstrap complete' "$log" &&
+	    grep -Fq 'Lumaris: UEFI phys_avail spans=' "$log" &&
+	    grep -Fq 'Lumaris: high-half kernel entry OK' "$log" &&
+	    grep -Fq 'Lumaris: boot CPU, t0, p0 and lwp0 bound OK' "$log" &&
+	    grep -Fq 'Lumaris: breakpoint exception OK' "$log" &&
+	    grep -Fq 'Lumaris: kernel context and byte locks OK' "$log" &&
+	    grep -Fq 'Lumaris: kernel resume across worker and idle stacks OK' "$log" &&
+	    grep -Fq 'Lumaris: kernel atomics OK' "$log" &&
+	    grep -Fq 'Lumaris: kernel rodata read-only and data NX OK' "$log" &&
+	    grep -Fq 'Lumaris: 4 KiB TLB refill, remap and unmap OK' "$log" &&
+	    grep -Fq 'Lumaris: LoongVirt RTC calendar and wall clock OK' "$log" &&
+	    grep -Fq 'Lumaris: one-shot timer interrupt OK' "$log" &&
+	    grep -Fq 'Lumaris: Gate PIL masks and releases pending timer interrupt OK' "$log" &&
+	    grep -Fq 'Lumaris: monotonic timer deadline and pending rearm OK' "$log" &&
+	    grep -Fq 'Lumaris: high-PIL timer uses dedicated interrupt stack OK' "$log" &&
+	    grep -Fq 'Lumaris: IOCSR softint PIL order, coalescing and repost OK' "$log" &&
+	    grep -Fq 'Lumaris: Gate physical pages on free list; pages=' "$log" &&
+	    grep -Fq 'Lumaris: managed page and page-table allocation/reclamation OK' "$log" &&
+	    grep -Fq 'Lumaris: managed physical page copy and zero OK' "$log" &&
+	    grep -Fq 'Lumaris: kernel HAT load, unload and page accounting OK' "$log" &&
+	    grep -Fq 'Lumaris: kernel copy recovers from mapping faults OK' "$log" &&
+	    grep -Fq 'Lumaris: physical HAT MMIO mapping and unload OK' "$log" &&
+	    grep -Fq 'Lumaris: vmem and segkmem kernel heap allocation/reclamation OK' "$log" &&
+	    grep -Fq 'Lumaris: Gate early kmem slab, oversize and cache allocation OK' "$log" &&
+	    grep -Fq 'Lumaris: HAT ref/mod tracking, softlocks and reverse unload OK' "$log" &&
+	    grep -Fq 'Lumaris: Gate buffer mapping across pages and unload OK' "$log" &&
+	    grep -Fq 'Lumaris: Gate temporary page mapping and unload OK' "$log" &&
+	    grep -Fq 'Lumaris: virtual address hole, alignment and redzones OK' "$log" &&
+	    grep -Fq 'Lumaris: user copy across pages and protection checks OK' "$log" &&
+	    grep -Fq 'Lumaris: HAT mapping attributes and page size checks OK' "$log" &&
+	    grep -Fq 'Lumaris: PLV3 syscall trap, user protection and PGDL isolation OK' "$log" &&
+	    grep -Fq 'Lumaris: Gate krtld registered running unix primary symbols' "$log" &&
+	    grep -Fq 'Lumaris: Gate kobj_sync exported unix to runtime ksyms' "$log" &&
+	    grep -Fq 'Lumaris: LoongArch RELA and RW/NX to RX module text OK' "$log" &&
+	    grep -Fq 'Lumaris: toolchain ET_REL relocation and section permissions OK' "$log"; then
+		cat "$log"
+		if (( cpus > 1 )) && ! grep -Fq "Lumaris: ACPI found $cpus CPUs; $((cpus - 1)) secondary CPUs handled a remote IPI" "$log"; then
+			printf 'LoongArch64 secondary CPU IPI test did not pass.\n' >&2
+			exit 1
+		fi
+		if $test_archive; then
+			if ! grep -Fq 'Lumaris: physical HAT EFI archive mapping and unload OK' "$log" ||
+			    ! grep -Eq 'Lumaris: Gate boot archive /etc/system read \([1-9][0-9]* bytes\)' "$log"; then
+				printf 'LoongArch64 boot archive test did not map the archive and read a nonempty /etc/system.\n' >&2
+				exit 1
+			fi
+		fi
+		exit 0
+	fi
+	if ! kill -0 "$qemu_pid" 2>/dev/null ||
+	    grep -Eq 'Cannot (read unix|load LoongArch unix|load boot_archive|obtain EFI memory map)|Lumaris: (bootstrap failed|unexpected trap)' "$log"; then
+		break
+	fi
+	sleep 0.1
+done
+cat "$log"
+printf 'LoongArch64 bootstrap did not reach its completion marker.\n' >&2
+exit 1

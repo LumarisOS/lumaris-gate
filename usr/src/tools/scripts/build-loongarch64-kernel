@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+unset CPATH C_INCLUDE_PATH
+
+if (( $# < 1 || $# > 2 )); then
+	printf 'Usage: %s new-build-directory [boot-archive]\n' "$0" >&2
+	exit 2
+fi
+
+src=$(cd -- "$(dirname -- "$0")/../.." && pwd -P)
+out=$1
+archive=${2:-}
+cross=${CROSS_COMPILE:-}
+if [[ -z $cross ]]; then
+	if command -v loongarch64-illumos-gcc >/dev/null; then
+		cross=loongarch64-illumos-
+	else
+		cross=loongarch64-linux-gnu-
+	fi
+fi
+efi=$src/boot/efi
+loader=$efi/loader/arch/loongarch64
+uts=$src/uts
+arch=$uts/loongarch64
+platform=$uts/loongvirt
+
+if [[ -n $archive && ( ! -f $archive || ! -r $archive || ! -s $archive ) ]]; then
+	printf 'Cannot read nonempty boot archive: %s\n' "$archive" >&2
+	exit 2
+fi
+
+for tool in "${cross}gcc" "${cross}ld" "${cross}ar" "${cross}nm" "${cross}objcopy" "${cross}readelf" make truncate mformat mmd mcopy; do
+	if ! command -v "$tool" >/dev/null; then
+		printf 'Required tool not found: %s\n' "$tool" >&2
+		exit 2
+	fi
+done
+if ! "${cross}objcopy" --info | awk '$1 == "pei-loongarch64" { found = 1 } END { exit !found }'; then
+	printf '%sobjcopy must support pei-loongarch64 (GNU binutils 2.46 or newer).\n' "$cross" >&2
+	exit 2
+fi
+
+mkdir -- "$out"
+out=$(cd -- "$out" && pwd -P)
+common=(-march=la64v1.0 -mno-lsx -mno-lasx -mno-relax -mstrict-align
+    -ffreestanding -fpie -fno-stack-protector -fno-unwind-tables
+    -fno-asynchronous-unwind-tables -g -I"$arch" -I"$uts/common"
+    -nostdinc -isystem "$("${cross}gcc" -print-file-name=include)"
+    -Ulinux -U__linux -U__linux__ -U__gnu_linux__)
+cflags=(-std=gnu11 -O2 -Wall -Wextra -Werror)
+ldflags=(--no-relax --build-id=none -z max-page-size=0x1000)
+
+"${cross}gcc" "${common[@]}" "${cflags[@]}" -mabi=lp64d -fshort-wchar \
+	-I"$efi/include/loongarch64" -I"$efi/include" -I"$src/boot/sys" \
+    -c "$loader/bootstrap.c" -o "$out/loader.o"
+"${cross}ld" "${ldflags[@]}" -T "$loader/ldscript.loongarch64" \
+    -o "$out/loader.elf" "$out/loader.o"
+"${cross}objcopy" -O pei-loongarch64 --subsystem efi-app --image-base 0 \
+    -j .text -j .rodata -j .reloc "$out/loader.elf" "$out/BOOTLOONGARCH64.EFI"
+
+make -C "$platform/unix" OUT="$out" CROSS_COMPILE="$cross"
+
+for elf in "$out/loader.elf" "$out/unix"; do
+	segments=$(LC_ALL=C "${cross}readelf" -lW "$elf")
+	if awk '$1 == "INTERP" || $1 == "DYNAMIC" { found = 1 } END { exit !found }' <<<"$segments"; then
+		printf 'Freestanding image unexpectedly needs a runtime linker: %s\n' "$elf" >&2
+		exit 1
+	fi
+done
+
+esp=$out/esp.img
+truncate -s 64M "$esp"
+mformat -i "$esp" -F ::
+mmd -i "$esp" ::/EFI ::/EFI/BOOT ::/platform ::/platform/loongvirt \
+    ::/platform/loongvirt/kernel
+mcopy -i "$esp" "$out/BOOTLOONGARCH64.EFI" ::/EFI/BOOT/
+mcopy -i "$esp" "$out/unix" ::/platform/loongvirt/kernel/
+if [[ -n $archive ]]; then
+	mcopy -i "$esp" -- "$archive" ::/boot_archive
+fi
+printf 'LoongArch64 bootstrap: %s\n' "$esp"

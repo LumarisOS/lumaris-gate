@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+module=
+if [[ ${1:-} == --module && $# -ge 2 ]]; then
+	module=$2
+	shift 2
+fi
+if (( $# != 1 && $# != 3 )); then
+	printf 'Usage: %s [--module fssnap_if] esp.img [firmware-code.fd firmware-vars.fd]\n' "$0" >&2
+	exit 2
+fi
+if [[ -n $module && ! -s $module ]]; then
+	printf 'Cannot read nonempty fssnap_if module: %s\n' "$module" >&2
+	exit 2
+fi
+
+runner=$(dirname -- "$0")/run-loongarch64-qemu
+image=$1
+shift
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+mkdir -p "$scratch/plain/etc" "$scratch/compressed/etc"
+printf 'set kmem_flags=0\n' > "$scratch/plain/etc/system"
+size=$(wc -c < "$scratch/plain/etc/system")
+gzip -n -c "$scratch/plain/etc/system" > "$scratch/compressed/etc/system"
+for variant in plain compressed; do
+	xorriso -as mkisofs -quiet -R -o "$scratch/$variant.iso" "$scratch/$variant"
+done
+(cd "$scratch/plain" && printf 'etc/system\n' | cpio -o -H odc --quiet) > "$scratch/plain.cpio"
+printf 'not a boot archive\n' > "$scratch/invalid"
+
+run_archive() {
+	local archive=$1 filesystem=$2 expect_module=$3
+	local marker='Lumaris: Gate krtld loaded, ran and released fssnap_if from boot archive'
+	shift 3
+	cp -- "$image" "$scratch/esp.img"
+	mcopy -o -i "$scratch/esp.img" "$archive" ::/boot_archive
+	if ! "$runner" --test-archive "$scratch/esp.img" "$@" > "$scratch/serial.log" 2>&1 ||
+	    ! grep -Fq "Gate boot archive mounted from EFI ($filesystem)" "$scratch/serial.log" ||
+	    ! grep -Fq "Gate boot archive /etc/system read ($size bytes)" "$scratch/serial.log"; then
+		cat "$scratch/serial.log" >&2
+		return 1
+	fi
+	if [[ $expect_module == yes ]] && ! grep -Fq "$marker" "$scratch/serial.log"; then
+		cat "$scratch/serial.log" >&2
+		return 1
+	fi
+	printf 'Boot archive passed: %s (%s)\n' "${archive##*/}" "$filesystem"
+}
+
+run_archive "$scratch/plain.iso" boot_hsfs no "$@"
+run_archive "$scratch/compressed.iso" boot_hsfs no "$@"
+run_archive "$scratch/plain.cpio" boot_cpio no "$@"
+
+mcopy -o -i "$scratch/esp.img" "$scratch/invalid" ::/boot_archive
+if "$runner" --test-archive "$scratch/esp.img" "$@" > "$scratch/serial.log" 2>&1 ||
+    ! grep -Fq 'bootstrap failed: cannot mount boot archive' "$scratch/serial.log"; then
+	cat "$scratch/serial.log" >&2
+	exit 1
+fi
+printf 'Invalid boot archive rejected\n'
+
+if [[ -n $module ]]; then
+	module_dir=$scratch/plain/kernel/misc
+	mkdir -p "$module_dir"
+	cp -- "$module" "$module_dir/fssnap_if"
+	xorriso -as mkisofs -quiet -R -o "$scratch/module.iso" "$scratch/plain"
+	(cd "$scratch/plain" && printf 'etc/system\nkernel/misc/fssnap_if\n' |
+	    cpio -o -H odc --quiet) > "$scratch/module.cpio"
+	run_archive "$scratch/module.iso" boot_hsfs yes "$@"
+	run_archive "$scratch/module.cpio" boot_cpio yes "$@"
+
+	for invalid in truncated out-of-bounds invalid-section-name wrong-float-abi; do
+		case $invalid in
+		truncated)
+			head -c 63 -- "$module" > "$module_dir/fssnap_if"
+			;;
+		out-of-bounds)
+			cp -- "$module" "$module_dir/fssnap_if"
+			printf '\377\377\377\377\377\377\377\377' |
+			    dd of="$module_dir/fssnap_if" bs=1 seek=40 conv=notrunc status=none
+			;;
+		invalid-section-name)
+			section_table=$(od -An --endian=little -t u8 -j 40 -N 8 -- "$module")
+			cp -- "$module" "$module_dir/fssnap_if"
+			printf '\377\377\377\377' | dd of="$module_dir/fssnap_if" \
+			    bs=1 seek="$(( section_table + 64 ))" conv=notrunc status=none
+			;;
+		wrong-float-abi)
+			cp -- "$module" "$module_dir/fssnap_if"
+			printf '\103\000\000\000' | dd of="$module_dir/fssnap_if" \
+			    bs=1 seek=48 conv=notrunc status=none
+			;;
+		esac
+		xorriso -as mkisofs -quiet -R -o "$scratch/$invalid.iso" "$scratch/plain"
+		mcopy -o -i "$scratch/esp.img" "$scratch/$invalid.iso" ::/boot_archive
+		if "$runner" --test-archive "$scratch/esp.img" "$@" > "$scratch/serial.log" 2>&1 ||
+		    ! grep -Fq 'bootstrap failed: cannot load fssnap_if from boot archive' "$scratch/serial.log"; then
+			cat "$scratch/serial.log" >&2
+			exit 1
+		fi
+		printf 'Invalid boot module rejected: %s\n' "$invalid"
+	done
+fi
