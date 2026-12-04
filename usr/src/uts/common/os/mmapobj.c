@@ -1383,13 +1383,16 @@ calc_loadable(Ehdr *ehdrp, caddr_t phdrbase, int nphdrs, size_t *len,
 					MOBJ_STAT_ADD(inval_header);
 					return (ENOTSUP);
 				}
-				start_addr = vaddr;
 				/*
 				 * For the first segment, we need to map from
 				 * the beginning of the file, so we will
 				 * adjust the size of the mapping to include
-				 * this memory.
+				 * this memory.  For ET_DYN, process_phdrs()
+				 * also places this mapping at the object base.
 				 */
+				if (e_type == ET_DYN)
+					vaddr = NULL;
+				start_addr = vaddr;
 				p_offset = STRUCT_FGET(mph, x.p_offset);
 			} else {
 				p_offset = 0;

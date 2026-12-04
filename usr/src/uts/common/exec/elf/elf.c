@@ -88,6 +88,7 @@ extern volatile size_t aslr_max_brk_skew;
 
 #define	ORIGIN_STR	"ORIGIN"
 #define	ORIGIN_STR_SIZE	6
+#define	NO_PHDR_ADDR	((Addr)-1)
 
 static int getelfhead(vnode_t *, cred_t *, Ehdr *, uint_t *, uint_t *,
     uint_t *);
@@ -97,7 +98,7 @@ static int getelfshdr(vnode_t *, cred_t *, const Ehdr *, uint_t, uint_t,
     caddr_t *, size_t *, caddr_t *, size_t *);
 static size_t elfsize(const Ehdr *, uint_t, const caddr_t, uintptr_t *);
 static boolean_t elf_phdr_in_load(const Ehdr *, uint_t, const Phdr *);
-static int mapelfexec(vnode_t *, Ehdr *, uint_t, caddr_t, Phdr **, Phdr **,
+static int mapelfexec(vnode_t *, Ehdr *, uint_t, caddr_t, Addr *, Phdr **,
     Phdr **, Phdr **, Phdr *, caddr_t *, caddr_t *, intptr_t *, uintptr_t *,
     size_t, size_t *, size_t *);
 
@@ -215,7 +216,7 @@ mapexec_brand(vnode_t *vp, uarg_t *args, Ehdr *ehdr, Addr *uphdr_vaddr,
 	caddr_t		phdrbase = NULL;
 	uint_t		nshdrs, shstrndx, nphdrs;
 	int		error = 0;
-	Phdr		*uphdr = NULL;
+	Addr		phdr_vaddr;
 	Phdr		*junk = NULL;
 	Phdr		*dynphdr = NULL;
 	Phdr		*dtrphdr = NULL;
@@ -246,12 +247,10 @@ mapexec_brand(vnode_t *vp, uarg_t *args, Ehdr *ehdr, Addr *uphdr_vaddr,
 	if (lddatap != NULL)
 		*lddatap = lddata;
 
-	if (error = mapelfexec(vp, ehdr, nphdrs, phdrbase, &uphdr, &dynphdr,
+	if (error = mapelfexec(vp, ehdr, nphdrs, phdrbase, &phdr_vaddr, &dynphdr,
 	    &junk, &dtrphdr, NULL, bssbase, brkbase, voffset, &minaddr,
 	    len, &execsz, brksize)) {
 		uprintf("%s: Cannot map %s\n", exec_file, args->pathname);
-		if (uphdr != NULL && uphdr->p_flags == 0)
-			kmem_free(uphdr, sizeof (Phdr));
 		kmem_free(phdrbase, phdrsize);
 		return (error);
 	}
@@ -269,15 +268,7 @@ mapexec_brand(vnode_t *vp, uarg_t *args, Ehdr *ehdr, Addr *uphdr_vaddr,
 	if (ehdr->e_type == ET_EXEC && *interp == 0)
 		*voffset = minaddr;
 
-	if (uphdr != NULL) {
-		*uphdr_vaddr = uphdr->p_vaddr;
-
-		if (uphdr->p_flags == 0)
-			kmem_free(uphdr, sizeof (Phdr));
-	} else {
-		*uphdr_vaddr = (Addr)-1;
-	}
-
+	*uphdr_vaddr = phdr_vaddr;
 	kmem_free(phdrbase, phdrsize);
 	return (error);
 }
@@ -300,7 +291,7 @@ elfexec(vnode_t *vp, execa_t *uap, uarg_t *args, intpdata_t *idatap,
 	Phdr		*intphdr = NULL;
 	Phdr		*dynamicphdr = NULL;
 	Phdr		*stphdr = NULL;
-	Phdr		*uphdr = NULL;
+	Addr		phdr_vaddr;
 	Phdr		*junk = NULL;
 	size_t		len;
 	size_t		postfixsize = 0;
@@ -316,7 +307,6 @@ elfexec(vnode_t *vp, execa_t *uap, uarg_t *args, intpdata_t *idatap,
 	int		hasauxv = 0;
 	int		hasintp = 0;
 	int		branded = 0;
-	boolean_t	dynuphdr = B_FALSE;
 
 	struct proc *p = ttoproc(curthread);
 	struct user *up = PTOU(p);
@@ -645,21 +635,14 @@ elfexec(vnode_t *vp, execa_t *uap, uarg_t *args, intpdata_t *idatap,
 
 	dtrphdr = NULL;
 
-	error = mapelfexec(vp, ehdrp, nphdrs, phdrbase, &uphdr, &intphdr,
+	error = mapelfexec(vp, ehdrp, nphdrs, phdrbase, &phdr_vaddr, &intphdr,
 	    &stphdr, &dtrphdr, dataphdrp, &bssbase, &brkbase, &voffset, NULL,
 	    len, execsz, &brksize);
-
-	/*
-	 * Our uphdr has been dynamically allocated if (and only if) its
-	 * program header flags are clear.  To avoid leaks, this must be
-	 * checked regardless of whether mapelfexec() emitted an error.
-	 */
-	dynuphdr = (uphdr != NULL && uphdr->p_flags == 0);
 
 	if (error != 0)
 		goto bad;
 
-	if (uphdr != NULL && intphdr == NULL)
+	if (phdr_vaddr != NO_PHDR_ADDR && intphdr == NULL)
 		goto bad;
 
 	if (dtrphdr != NULL && dtrace_safe_phdr(dtrphdr, args, voffset) != 0) {
@@ -772,7 +755,7 @@ elfexec(vnode_t *vp, execa_t *uap, uarg_t *args, intpdata_t *idatap,
 		/*
 		 * Setup the "aux" vector.
 		 */
-		if (uphdr) {
+		if (phdr_vaddr != NO_PHDR_ADDR) {
 			if (ehdrp->e_type == ET_DYN) {
 				/* don't use the first page */
 				bigwad->exenv.ex_brkbase = (caddr_t)PAGESIZE;
@@ -786,7 +769,7 @@ elfexec(vnode_t *vp, execa_t *uap, uarg_t *args, intpdata_t *idatap,
 			bigwad->exenv.ex_vp = vp;
 			setexecenv(&bigwad->exenv);
 
-			ADDAUX(aux, AT_PHDR, uphdr->p_vaddr + voffset)
+			ADDAUX(aux, AT_PHDR, phdr_vaddr + voffset)
 			ADDAUX(aux, AT_PHENT, ehdrp->e_phentsize)
 			ADDAUX(aux, AT_PHNUM, nphdrs)
 			ADDAUX(aux, AT_ENTRY, ehdrp->e_entry + voffset)
@@ -1042,7 +1025,7 @@ elfexec(vnode_t *vp, execa_t *uap, uarg_t *args, intpdata_t *idatap,
 	 */
 	args->entry = (uintptr_t)(ehdrp->e_entry + voffset);
 
-	if (!uphdr) {
+	if (phdr_vaddr == NO_PHDR_ADDR) {
 		if (ehdrp->e_type == ET_DYN) {
 			/*
 			 * If we are executing a shared library which doesn't
@@ -1078,8 +1061,6 @@ bad:
 	if (error == 0)
 		error = ENOEXEC;
 out:
-	if (dynuphdr)
-		kmem_free(uphdr, sizeof (Phdr));
 	if (phdrbase != NULL)
 		kmem_free(phdrbase, phdrsize);
 	if (cap != NULL)
@@ -1360,7 +1341,7 @@ mapelfexec(
 	Ehdr *ehdr,
 	uint_t nphdrs,
 	caddr_t phdrbase,
-	Phdr **uphdr,
+	Addr *phdr_vaddr,
 	Phdr **intphdr,
 	Phdr **stphdr,
 	Phdr **dtphdr,
@@ -1383,6 +1364,9 @@ mapelfexec(
 	off_t offset;
 	const uint_t hsize = ehdr->e_phentsize;
 	extern int use_brk_lpg;
+
+	if (phdr_vaddr != NULL)
+		*phdr_vaddr = NO_PHDR_ADDR;
 
 	if (ehdr->e_type == ET_DYN) {
 		secflagset_t flags = 0;
@@ -1421,14 +1405,10 @@ mapelfexec(
 	for (i = nphdrs; i > 0; i--) {
 		switch (phdr->p_type) {
 		case PT_LOAD:
-			if (!ptload && *intphdr != NULL && uphdr != NULL &&
-			    *uphdr == NULL && elf_phdr_in_load(ehdr, nphdrs, phdr)) {
-				Phdr *cons = kmem_zalloc(sizeof (Phdr), KM_SLEEP);
-
-				cons->p_type = PT_PHDR;
-				cons->p_vaddr = phdr->p_vaddr + ehdr->e_phoff;
-				*uphdr = cons;
-			}
+			if (!ptload && *intphdr != NULL && phdr_vaddr != NULL &&
+			    *phdr_vaddr == NO_PHDR_ADDR &&
+			    elf_phdr_in_load(ehdr, nphdrs, phdr))
+				*phdr_vaddr = phdr->p_vaddr + ehdr->e_phoff;
 			ptload = B_TRUE;
 			prot = PROT_USER;
 			if (phdr->p_flags & PF_R)
@@ -1553,8 +1533,8 @@ mapelfexec(
 			if (ptload || phdr->p_flags == 0)
 				goto bad;
 
-			if (uphdr != NULL)
-				*uphdr = phdr;
+			if (phdr_vaddr != NULL)
+				*phdr_vaddr = phdr->p_vaddr;
 
 			break;
 

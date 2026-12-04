@@ -51,14 +51,18 @@ USER_RTLD_HEADERS := $(USER_RTLD)/../common/_rtld.h $(USER_SGS)/include/machdep.
 	$(USER_SGS)/include/loongarch64/machdep_loongarch64.h $(ARCH)/sys/la_reloc.h
 USER_SYSINC := -I$(USER_LIBC)/inc
 USER_LIBC_INC := -I$(SRC)/lib/libc/inc
+USER_FP_HEADER := $(SRC)/lib/libc/inc/base_conversion.h
 USER_SYS_HEADERS := $(USER_LIBC)/inc/SYS.h $(ARCH)/sys/asm_linkage.h \
 	$(ARCH)/sys/la_syscall.h $(UTS)/common/sys/syscall.h $(UTS)/common/sys/errno.h
 USER_PROBE_SYS := $(addprefix $(OUT)/user-common-,alarm.o close.o execvex.o \
 	getcpuid.o gethrtime.o _lgrp_home_fast.o read.o write.o _sigaction.o \
 	sysinfo.o syslwp.o waitid.o) $(OUT)/user-execve.o $(OUT)/user-forkx.o \
-	$(OUT)/user-getcontext.o $(OUT)/user-ucontext.o $(OUT)/user-thread-machdep.o \
+	$(OUT)/user-door.o $(OUT)/user-getcontext.o $(OUT)/user-ucontext.o \
+	$(OUT)/user-thread-machdep.o \
 	$(OUT)/user-lwp-start.o $(OUT)/user-memset.o $(OUT)/user-fp-env.o \
+	$(OUT)/user-fp-subr.o $(OUT)/user-flt-rounds.o \
 	$(OUT)/user-setjmp.o $(OUT)/user-jump-context.o $(OUT)/user-upanic.o
+USER_PROBE_SYS += $(OUT)/user-makectxt.o $(OUT)/user-vforkx.o $(OUT)/user-walkstack.o
 CFLAGS += -std=gnu11 -O2 -g -Wall -Wextra -Werror -Wno-format -ffreestanding -fpie \
 	-fvisibility=hidden -fno-stack-protector -fno-unwind-tables \
 	-fno-asynchronous-unwind-tables -ffunction-sections -fdata-sections
@@ -89,7 +93,7 @@ GENUNIX_RUNTIME_OS := audit_core audit_memory audit_zone autoconf bio bitmap bit
 	compress console contract copyops core dumpsubr exacct exec exit fbio fork klpd lwp pgrp policy pool printf procset rctl sig \
 	aio_subr cpu_intr cpu_pm cpu_uarray ddi_hp_impl ddi_intr_impl grow ip_cksum iscsiboot_prop \
 	logsubr mmapobj move netstack panic pool_pset port_subr putnext rctl_proc sctp_crc32 spawn streamio upanic urw vers
-GENUNIX_RUNTIME_DISP := class cmt cmt_policy cpucaps cpupart disp disp_lock priocntl sysclass thread_intr
+GENUNIX_RUNTIME_DISP := class cmt cmt_policy cpucaps cpupart disp disp_lock priocntl shuttle sysclass thread_intr
 GENUNIX_RUNTIME_FS := dnlc fdbuffer fem fs_subr fsflush gfs lookup nbmlock pathname pkp_hash vfs vnode xattr
 GENUNIX_RUNTIME_VM := page_retire seg_dev seg_hole seg_kp seg_map seg_spt seg_vn vm_anon vm_rm vm_swap vm_usage vpm
 GENUNIX_RUNTIME_RPC := xdr xdr_array xdr_mem
@@ -146,6 +150,7 @@ MNTFS_OBJECTS := $(addprefix $(OUT)/,mntvfsops.o mntvnops.o)
 BOOTFS_OBJECTS := $(addprefix $(OUT)/,bootfs_construct.o bootfs_vfsops.o bootfs_vnops.o)
 SHAREFS_OBJECTS := $(addprefix $(OUT)/,sharetab.o sharefs_vfsops.o sharefs_vnops.o)
 TMPFS_OBJECTS := $(addprefix $(OUT)/,tmp_dir.o tmp_subr.o tmp_tnode.o tmp_vfsops.o tmp_vnops.o)
+DOORFS_OBJECTS := $(addprefix $(OUT)/,door_support.o door_sys.o door_vnops.o)
 STARTUP_FS_OBJECTS := $(SPECFS_OBJECTS) $(FIFOFS_OBJECTS) $(DEVFS_OBJECTS) \
 	$(DEV_OBJECTS) $(NAMEFS_OBJECTS) $(PROCFS_OBJECTS) $(CTFS_OBJECTS) \
 	$(OBJFS_OBJECTS) $(MNTFS_OBJECTS) $(BOOTFS_OBJECTS) $(SHAREFS_OBJECTS) $(TMPFS_OBJECTS)
@@ -189,7 +194,7 @@ VIRTIO_OBJECTS := $(addprefix $(OUT)/,virtio_main.o virtio_dma.o virtio_legacy.o
 BLOCK_OBJECTS := $(OUT)/vioblk.o $(OUT)/blkdev.o $(OUT)/cmlb.o
 BLOCK_MODULES := $(addprefix $(OUT)/kernel/,misc/virtio drv/vioblk drv/blkdev misc/cmlb)
 MODULE_DEPS := $(addprefix $(OUT)/,specfs-deps.o dev-deps.o dld-deps.o dls-deps.o consconfig-deps.o conskbd-deps.o wc-deps.o ufs-deps.o ts-deps.o vioblk-deps.o blkdev-deps.o zfs-deps.o digest-deps.o swrand-deps.o)
-GATE_MODULES := $(STARTUP_FS_MODULES) $(CONSOLE_MODULES) $(ROOT_FS_MODULES) $(SCHED_MODULES) \
+GATE_MODULES := $(STARTUP_FS_MODULES) $(OUT)/kernel/sys/doorfs $(CONSOLE_MODULES) $(ROOT_FS_MODULES) $(SCHED_MODULES) \
 	$(ROOT_DRIVER_MODULES) $(BLOCK_MODULES) $(addprefix $(OUT)/kernel/drv/,asy ramdisk dld) \
 	$(OUT)/kernel/exec/elfexec $(addprefix $(OUT)/kernel/misc/,strplumb dls mac)
 GATE_MODULE_EXPORTS := $(OUT)/gate-module-exports.rsp
@@ -210,13 +215,15 @@ gate-main-link: $(GATE_MAIN_INPUTS) $(OUT)/unix.lds $(GATE_MODULE_EXPORTS)
 	$(LD) $(LDFLAGS) -T $(OUT)/unix.lds $(addprefix -u ,$(MODULE_EXPORTS)) \
 	    @$(GATE_MODULE_EXPORTS) -o $(OUT)/unix-main $(GATE_MAIN_INPUTS)
 
-gate-init-probe: $(OUT)/gate-init-probe $(OUT)/gate-exec-probe $(OUT)/gate-interp-probe
+gate-init-probe: $(OUT)/gate-init-probe $(OUT)/gate-exec-probe \
+	$(OUT)/gate-exec-phdr-probe $(OUT)/gate-exec-link-base-probe \
+	$(OUT)/gate-execfd-probe $(OUT)/gate-interp-probe
 
 $(OUT)/gate-init-probe.o: gate_init_probe.c gate_probe_syscall.h \
-	$(ARCH)/sys/la_syscall.h $(ARCH)/sys/ucontext.h \
+	$(ARCH)/sys/la_syscall.h $(ARCH)/sys/ucontext.h $(USER_FP_HEADER) \
 	$(SRC)/lib/libc/inc/thr_uberdata.h $(SRC)/lib/libc/inc/thr_inlines.h | $(PRIV_NAMES)
 	$(CC) $(CPPFLAGS) -U_KERNEL $(USER_LIBC_INC) $(USER_PROBE_FLAGS) $(CFLAGS) -fno-pie \
-	    -ftls-model=local-exec -c $< -o $@
+	    -fno-omit-frame-pointer -ftls-model=local-exec -c $< -o $@
 
 $(OUT)/user-common-crt.o: $(USER_CRT)/common/common-crt.c | $(PRIV_NAMES)
 	$(CC) $(CPPFLAGS) -U_KERNEL $(USER_PROBE_FLAGS) $(CFLAGS) -fno-pie -c $< -o $@
@@ -231,6 +238,9 @@ $(OUT)/user-syscall.o: $(USER_LIBC)/sys/syscall.S $(USER_SYS_HEADERS)
 	$(CC) $(CPPFLAGS) -U_KERNEL -D_ASM $(USER_SYSINC) $(USER_PROBE_FLAGS) -c $< -o $@
 
 $(OUT)/user-forkx.o: $(USER_LIBC)/sys/forkx.S $(USER_SYS_HEADERS)
+	$(CC) $(CPPFLAGS) -U_KERNEL -D_ASM $(USER_SYSINC) $(USER_PROBE_FLAGS) -c $< -o $@
+
+$(OUT)/user-door.o: $(USER_LIBC)/sys/door.S $(USER_SYS_HEADERS) $(UTS)/common/sys/door.h
 	$(CC) $(CPPFLAGS) -U_KERNEL -D_ASM $(USER_SYSINC) $(USER_PROBE_FLAGS) -c $< -o $@
 
 $(OUT)/user-cerror.o: $(USER_LIBC)/crt/cerror.S $(USER_SYS_HEADERS)
@@ -261,6 +271,13 @@ $(OUT)/user-lwp-start.o: $(USER_LIBC)/threads/lwp_start.S $(USER_SYS_HEADERS)
 $(OUT)/user-fp-env.o: $(USER_LIBC)/fp/fp_env.c $(SRC)/head/ieeefp.h $(UTS)/common/sys/ieeefp.h
 	$(CC) $(CPPFLAGS) -U_KERNEL $(USER_PROBE_FLAGS) $(CFLAGS) -fno-pie -c $< -o $@
 
+$(OUT)/user-fp-subr.o: $(USER_LIBC)/fp/fp_subr.c $(USER_FP_HEADER)
+	$(CC) $(CPPFLAGS) -U_KERNEL $(USER_LIBC_INC) $(USER_PROBE_FLAGS) $(CFLAGS) -fno-pie -c $< -o $@
+
+$(OUT)/user-flt-rounds.o: $(SRC)/lib/libc/port/fp/__flt_rounds.c $(SRC)/head/float.h | $(PRIV_NAMES)
+	$(CC) $(CPPFLAGS) -U_KERNEL $(USER_LIBC_INC) -I$(SRC)/lib/libnvpair \
+	    $(USER_PROBE_FLAGS) $(CFLAGS) -fno-pie -c $< -o $@
+
 $(OUT)/user-setjmp.o: $(USER_LIBC)/gen/setjmp.S $(USER_SYS_HEADERS) \
 	$(ARCH)/sys/ucontext.h $(ARCH)/sys/regset.h
 	$(CC) $(CPPFLAGS) -U_KERNEL -D_ASM $(USER_SYSINC) $(USER_PROBE_FLAGS) -c $< -o $@
@@ -268,6 +285,24 @@ $(OUT)/user-setjmp.o: $(USER_LIBC)/gen/setjmp.S $(USER_SYS_HEADERS) \
 $(OUT)/user-jump-context.o: $(USER_LIBC)/gen/jump_context.c \
 	$(SRC)/head/iso/setjmp_iso.h $(SRC)/lib/libc/inc/thr_uberdata.h | $(PRIV_NAMES)
 	$(CC) $(CPPFLAGS) -U_KERNEL $(USER_LIBC_INC) $(USER_PROBE_FLAGS) $(CFLAGS) -fno-pie -c $< -o $@
+
+$(OUT)/user-makectxt.o: $(USER_LIBC)/gen/makectxt.c $(ARCH)/sys/ucontext.h
+	$(CC) $(CPPFLAGS) -U_KERNEL $(USER_PROBE_FLAGS) $(CFLAGS) -fno-pie -c $< -o $@
+
+$(OUT)/user-walkstack.o: $(SRC)/lib/libc/port/gen/walkstack.c $(ARCH)/sys/frame.h
+	$(CC) $(CPPFLAGS) -U_KERNEL -U_ELF64 $(USER_LIBC_INC) $(USER_PROBE_FLAGS) \
+	    $(CFLAGS) -Wno-sign-compare -fno-pie -c $< -o $@
+
+$(OUT)/user-libc/assym.h: $(USER_LIBC)/genassym.cf $(SRC)/tools/scripts/genassym.sh \
+	$(SRC)/lib/libc/inc/thr_uberdata.h $(SRC)/lib/libc/inc/thr_inlines.h | $(PRIV_NAMES)
+	mkdir -p $(@D)
+	$(SHELL) $(SRC)/tools/scripts/genassym.sh -- $(CC) $(CPPFLAGS) -U_KERNEL \
+	    $(USER_LIBC_INC) $(USER_PROBE_FLAGS) < $< > $@.tmp
+	mv $@.tmp $@
+
+$(OUT)/user-vforkx.o: $(USER_LIBC)/sys/vforkx.S $(OUT)/user-libc/assym.h $(USER_SYS_HEADERS)
+	$(CC) $(CPPFLAGS) -U_KERNEL -D_ASM -I$(OUT)/user-libc \
+	    $(USER_SYSINC) $(USER_PROBE_FLAGS) -c $< -o $@
 
 $(OUT)/user-upanic.o: $(USER_PORT_SYS)/upanic.c $(SRC)/head/upanic.h
 	$(CC) $(CPPFLAGS) -U_KERNEL $(USER_PROBE_FLAGS) $(CFLAGS) -fno-pie -c $< -o $@
@@ -283,10 +318,24 @@ $(OUT)/gate-init-probe: $(OUT)/user-crt1.o $(OUT)/user-crti.o \
 $(OUT)/gate-exec-probe.o: gate_exec_probe.S $(UTS)/common/sys/syscall.h
 	$(CC) $(CPPFLAGS) -U_KERNEL -D_ASM $(USER_PROBE_FLAGS) -c $< -o $@
 
-$(OUT)/gate-exec-probe: $(OUT)/gate-exec-probe.o gate_exec_probe.lds
-	$(LD) $(LDFLAGS) -pie --hash-style=sysv -T gate_exec_probe.lds -o $@ $<
+$(OUT)/gate-exec-phdr-probe.lds: PROBE_LAYOUT_FLAGS = -DPROBE_PT_PHDR
+$(OUT)/gate-exec-link-base-probe.lds: PROBE_LAYOUT_FLAGS = -DPROBE_LOAD_VADDR=0x20000
 
-$(OUT)/gate-interp-probe.o: gate_interp_probe.c gate_probe_syscall.h $(USER_RTLD_HEADERS)
+$(OUT)/gate-exec-probe.lds $(OUT)/gate-exec-phdr-probe.lds \
+    $(OUT)/gate-exec-link-base-probe.lds: gate_exec_probe.lds Makefile
+	$(CC) -E -P -x c $(PROBE_LAYOUT_FLAGS) $< -o $@
+
+$(OUT)/gate-exec-probe $(OUT)/gate-exec-phdr-probe: %: $(OUT)/gate-exec-probe.o %.lds
+	$(LD) $(LDFLAGS) -pie --no-dynamic-linker --hash-style=sysv -T $@.lds -o $@ $<
+
+$(OUT)/gate-exec-link-base-probe: $(OUT)/gate-exec-probe.o $(OUT)/gate-exec-link-base-probe.lds
+	$(LD) $(LDFLAGS) -shared --hash-style=sysv -T $@.lds -o $@ $<
+
+$(OUT)/gate-execfd-probe: $(OUT)/gate-exec-probe.o gate_execfd_probe.lds Makefile
+	$(LD) $(LDFLAGS) -shared --hash-style=sysv -T gate_execfd_probe.lds -o $@ $<
+
+$(OUT)/gate-interp-probe.o: gate_interp_probe.c gate_probe_syscall.h \
+	$(USER_RTLD_HEADERS) $(USER_RTLD)/../common/_inline_phdr.h
 	$(CC) $(CPPFLAGS) -U_KERNEL $(USER_RTLD_INC) $(USER_LIBC_INC) $(USER_PROBE_FLAGS) $(CFLAGS) -fPIC -c $< -o $@
 
 $(OUT)/user-rtld-boot.o: $(USER_RTLD)/boot.S $(UTS)/common/sys/link.h \
@@ -572,9 +621,11 @@ $(OUT)/consplat.o: $(PLATFORM)/os/consplat.c
 $(DLD_OBJECTS): $(OUT)/%.o: $(UTS)/common/io/dld/%.c
 $(DLS_OBJECTS): $(OUT)/%.o: $(UTS)/common/io/dls/%.c
 $(MAC_OBJECTS): $(OUT)/%.o: $(UTS)/common/io/mac/%.c
+$(OUT)/door_sys.o $(OUT)/door_vnops.o: $(OUT)/%.o: $(UTS)/common/fs/doorfs/%.c
+$(OUT)/door_support.o: $(ARCH)/os/door_support.c
 $(DLD_OBJECTS) $(DLS_OBJECTS) $(MAC_OBJECTS): CPPFLAGS += -I$(UTS)/common/io/bpf
 $(DEV_OBJECTS): CPPFLAGS += -I$(UTS)/common/fs/zfs -I$(UTS)/common/io/bpf
-$(STARTUP_FS_OBJECTS) $(DLD_OBJECTS) $(DLS_OBJECTS) $(MAC_OBJECTS) $(CONSOLE_OBJECTS) $(UFS_OBJECTS) $(HSFS_OBJECTS) $(ROOT_DRIVER_OBJECTS) $(VIRTIO_OBJECTS) $(BLOCK_OBJECTS): | $(PRIV_CONST) $(PRIV_NAMES)
+$(STARTUP_FS_OBJECTS) $(DOORFS_OBJECTS) $(DLD_OBJECTS) $(DLS_OBJECTS) $(MAC_OBJECTS) $(CONSOLE_OBJECTS) $(UFS_OBJECTS) $(HSFS_OBJECTS) $(ROOT_DRIVER_OBJECTS) $(VIRTIO_OBJECTS) $(BLOCK_OBJECTS): | $(PRIV_CONST) $(PRIV_NAMES)
 	$(CC) $(CPPFLAGS) $(ARCHFLAGS) $(MI_CFLAGS) $(MODULE_CFLAGS) -MMD -MP -c $< -o $@
 
 $(OUT)/kernel/fs/specfs: $(SPECFS_OBJECTS) $(OUT)/specfs-deps.o
@@ -588,6 +639,7 @@ $(OUT)/kernel/fs/mntfs: $(MNTFS_OBJECTS)
 $(OUT)/kernel/fs/bootfs: $(BOOTFS_OBJECTS)
 $(OUT)/kernel/fs/sharefs: $(SHAREFS_OBJECTS)
 $(OUT)/kernel/fs/tmpfs: $(TMPFS_OBJECTS)
+$(OUT)/kernel/sys/doorfs: $(DOORFS_OBJECTS)
 $(OUT)/specfs-deps.o: CPPFLAGS += -DLA_MODULE_SPECFS
 $(OUT)/dev-deps.o: CPPFLAGS += -DLA_MODULE_DEV
 $(OUT)/dld-deps.o: CPPFLAGS += -DLA_MODULE_DLD
@@ -648,7 +700,7 @@ $(OUT)/kernel/misc/virtio: $(VIRTIO_OBJECTS)
 $(OUT)/kernel/drv/vioblk: $(OUT)/vioblk.o $(OUT)/vioblk-deps.o
 $(OUT)/kernel/drv/blkdev: $(OUT)/blkdev.o $(OUT)/blkdev-deps.o
 $(OUT)/kernel/misc/cmlb: $(OUT)/cmlb.o
-$(STARTUP_FS_MODULES) $(CONSOLE_MODULES) $(ROOT_FS_MODULES) $(ROOT_DRIVER_MODULES) $(SCHED_MODULES) $(BLOCK_MODULES) $(OUT)/kernel/drv/dld $(OUT)/kernel/misc/dls $(OUT)/kernel/misc/mac: module.lds
+$(STARTUP_FS_MODULES) $(CONSOLE_MODULES) $(ROOT_FS_MODULES) $(ROOT_DRIVER_MODULES) $(SCHED_MODULES) $(BLOCK_MODULES) $(OUT)/kernel/drv/dld $(OUT)/kernel/misc/dls $(OUT)/kernel/misc/mac $(OUT)/kernel/sys/doorfs: module.lds
 	mkdir -p $(@D)
 	$(LD) --no-relax -r -T module.lds -o $@ $(filter %.o,$^)
 
@@ -721,7 +773,7 @@ $(OUT)/param.o: $(UTS)/common/conf/param.c
 -include $(OBJECTS:.o=.d) $(BOOTSTRAP_ONLY_OBJECTS:.o=.d) \
 	$(GENUNIX_BOOTSTRAP_OBJECTS:.o=.d) $(GENUNIX_RUNTIME_OBJECTS:.o=.d) \
 	$(GENUNIX_BZIP2_OBJECTS:.o=.d) \
-	$(KRTLD_OBJECTS:.o=.d) $(GATE_MAIN_OBJECTS:.o=.d) $(STARTUP_FS_OBJECTS:.o=.d) \
+	$(KRTLD_OBJECTS:.o=.d) $(GATE_MAIN_OBJECTS:.o=.d) $(STARTUP_FS_OBJECTS:.o=.d) $(DOORFS_OBJECTS:.o=.d) \
 	$(UFS_OBJECTS:.o=.d) $(HSFS_OBJECTS:.o=.d) $(ZFS_OBJECTS:.o=.d) $(ZFS_CRYPTO_OBJECTS:.o=.d) \
 	$(ROOT_DRIVER_OBJECTS:.o=.d) $(SCHED_OBJECTS:.o=.d) \
 	$(VIRTIO_OBJECTS:.o=.d) $(BLOCK_OBJECTS:.o=.d) \

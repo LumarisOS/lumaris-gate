@@ -1,14 +1,18 @@
 #include <errno.h>
+#include <float.h>
 #include <ieeefp.h>
 #include <setjmp.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <ucontext.h>
 #include <unistd.h>
+#include <sys/door.h>
 #include <sys/elf.h>
 #include <sys/errno.h>
 #include <sys/fdsync.h>
 #include <sys/fcntl.h>
+#include <sys/fork.h>
+#include <sys/fs/namenode.h>
 #include <sys/la_syscall.h>
 #include <sys/lwp.h>
 #include <sys/mount.h>
@@ -21,6 +25,7 @@
 #include <sys/time.h>
 #include <sys/uadmin.h>
 #include <sys/wait.h>
+#include "base_conversion.h"
 #include "gate_probe_syscall.h"
 #include "thr_uberdata.h"
 
@@ -36,6 +41,14 @@ static struct probe_thread {
 static volatile int probe_lwp_status;
 static unsigned char probe_lwp_stack[32768] __attribute__((aligned(16)));
 static volatile sig_atomic_t probe_alarms;
+static unsigned char probe_context_stack[32768] __attribute__((aligned(16)));
+static unsigned char probe_signal_stack[32768] __attribute__((aligned(16)));
+static volatile sig_atomic_t probe_context_args;
+static volatile sig_atomic_t probe_signal_frames;
+static uintptr_t probe_outer_pc;
+static unsigned int probe_door_calls;
+static unsigned int probe_door_depletions;
+pid_t door_create_pid;
 
 extern char **_environ;
 extern char **___Argv;
@@ -51,6 +64,11 @@ extern ssize_t __write(int, const void *, size_t);
 extern int __sigaction(int, const struct sigaction *, struct sigaction *);
 extern int __lwp_create(ucontext_t *, uint_t, lwpid_t *);
 extern int __lwp_wait(lwpid_t, lwpid_t *);
+extern int __door_call(int, door_arg_t *);
+extern int __door_create(void (*)(void *, char *, size_t, door_desc_t *,
+    uint_t), void *, uint_t);
+extern int __door_return(caddr_t, size_t, door_return_desc_t *, caddr_t,
+    size_t);
 extern int __setcontext(const ucontext_t *);
 extern hrtime_t __gethrtime(void);
 
@@ -126,6 +144,24 @@ setcontext(const ucontext_t *saved)
 	if (saved->uc_flags & UC_SIGMASK)
 		self->ul_sigmask = saved->uc_sigmask;
 	return (__setcontext(saved));
+}
+
+int
+open(const char *path, int flags, ...)
+{
+	return (syscall(SYS_open, path, flags, 0L));
+}
+
+int
+close(int fd)
+{
+	return (__close(fd));
+}
+
+ssize_t
+pread(int fd, void *buf, size_t size, off_t offset)
+{
+	return (syscall(SYS_pread, fd, buf, size, offset));
 }
 
 static int
@@ -365,6 +401,127 @@ check_lwp(long console)
 	return (__write(console, pass, sizeof (pass) - 1) == sizeof (pass) - 1);
 }
 
+void
+door_depletion_cb(door_info_t *info)
+{
+	if (info == NULL || info->di_target != door_create_pid ||
+	    (info->di_attributes & (DOOR_PRIVATE | DOOR_LOCAL)) !=
+	    (DOOR_PRIVATE | DOOR_LOCAL))
+		_exit(18);
+	probe_door_depletions++;
+}
+
+static void
+probe_door_dispatch(void *cookie, char *data, size_t size,
+    door_desc_t *descs, uint_t ndescs)
+{
+	char reply;
+
+	if (cookie != &probe_door_calls || descs != NULL || ndescs != 0 ||
+	    data == NULL || size != 1 ||
+	    *data != (char)('a' + probe_door_calls) ||
+	    probe_door_depletions != probe_door_calls + 1 ||
+	    curthread != &probe_lwp_thread.thread)
+		_exit(18);
+	reply = 'A' + probe_door_calls++;
+	(void) __door_return(&reply, sizeof (reply), NULL,
+	    (caddr_t)probe_lwp_stack + sizeof (probe_lwp_stack),
+	    sizeof (probe_lwp_stack));
+	_exit(18);
+}
+
+static void *
+probe_door_lwp(ulwp_t *thread)
+{
+	if (door_bind((int)(intptr_t)thread->ul_startarg) != 0)
+		_exit(18);
+	(void) __door_return(NULL, 0, NULL,
+	    (caddr_t)probe_lwp_stack + sizeof (probe_lwp_stack),
+	    sizeof (probe_lwp_stack));
+	_exit(18);
+}
+
+static int
+drop_credentials(void)
+{
+	gid_t supplementary = GATE_PROBE_GROUP;
+
+	return (gate_call(SYS_setgroups, 1, (long)&supplementary,
+	    0, NULL) == 0 &&
+	    gate_call(SYS_setgid, GATE_PROBE_GID, 0, 0, NULL) == 0 &&
+	    gate_call(SYS_setuid, GATE_PROBE_UID, 0, 0, NULL) == 0);
+}
+
+static int
+probe_door_client(int inherited, const char *path)
+{
+	long door;
+
+	if (__close(inherited) != 0 || !drop_credentials() ||
+	    (door = gate_call(SYS_open, (long)path, O_RDONLY, 0, NULL)) < 0)
+		return (0);
+	for (char request = 'a'; request <= 'b'; request++) {
+		char reply[16];
+		door_arg_t args = { .data_ptr = &request, .data_size = 1,
+		    .rbuf = reply, .rsize = sizeof (reply) };
+
+		if (__door_call(door, &args) != 0 || args.data_ptr != reply ||
+		    args.data_size != 1 || args.desc_num != 0 ||
+		    reply[0] != request - 'a' + 'A')
+			return (0);
+	}
+	return (__close(door) == 0);
+}
+
+static int
+check_doors(long console)
+{
+	static const char path[] = "/etc/svc/volatile/.gate-door-probe";
+	static const char pass[] = "Lumaris: Gate Doors RPC passed\r\n";
+	ucontext_t server_context;
+	door_info_t info;
+	siginfo_t status;
+	struct namefd attach;
+	pid_t client;
+	lwpid_t server;
+	long node;
+
+	door_create_pid = gate_call(SYS_getpid, 0, 0, 0, NULL);
+	if (door_info(-1, &info) != -1 || probe_errno != EBADF ||
+	    !prepare_tls(probe_lwp_thread.tls, sizeof (probe_lwp_thread.tls)))
+		return (0);
+	attach.fd = __door_create(probe_door_dispatch, &probe_door_calls,
+	    DOOR_PRIVATE | DOOR_REFUSE_DESC);
+	if (attach.fd < 0 || door_info(attach.fd, &info) != 0 ||
+	    info.di_target != door_create_pid ||
+	    info.di_data != (door_ptr_t)(uintptr_t)&probe_door_calls)
+		return (0);
+	node = gate_call(SYS_open, (long)path, O_CREAT | O_EXCL | O_WRONLY,
+	    0644, NULL);
+	if (node < 0 || __close(node) != 0 ||
+	    syscall(SYS_mount, NULL, path, MS_DATA | MS_NOMNTTAB, "namefs",
+	    &attach, (long)sizeof (attach), NULL, 0L) != 0)
+		return (0);
+	client = __forkx(0);
+	if (client == 0)
+		_exit(probe_door_client(attach.fd, path) ? 0 : 18);
+	probe_lwp_thread.thread.ul_startarg = (void *)(intptr_t)attach.fd;
+	if (setup_context(&server_context, probe_door_lwp,
+	    &probe_lwp_thread.thread, (caddr_t)probe_lwp_stack,
+	    sizeof (probe_lwp_stack)) != 0 ||
+	    client < 0 || __lwp_create(&server_context, 0, &server) != 0)
+		return (0);
+	if (__waitid(P_PID, client, &status, WEXITED) != 0 ||
+	    status.si_pid != client || status.si_code != CLD_EXITED ||
+	    status.si_status != 0 ||
+	    gate_call(SYS_umount2, (long)path, 0, 0, NULL) != 0 ||
+	    gate_call(SYS_unlink, (long)path, 0, 0, NULL) != 0 ||
+	    door_revoke(attach.fd) != 0 || door_info(attach.fd, &info) != -1 ||
+	    probe_errno != EBADF)
+		return (0);
+	return (__write(console, pass, sizeof (pass) - 1) == sizeof (pass) - 1);
+}
+
 static void
 probe_alarm(int sig, siginfo_t *info, ucontext_t *ucontext)
 {
@@ -489,6 +646,12 @@ check_console(void)
 	if (execve("/sbin/gate-exec-missing", argv, envp) != -1 ||
 	    probe_errno != ENOENT)
 		goto stop;
+	probe_stage = 18;
+	if (!check_doors(fd))
+		goto stop;
+	probe_stage = 14;
+	if (!drop_credentials())
+		goto stop;
 	(void) execve(exec_path, argv, envp);
 stop:
 	(void) gate_call(SYS_exit, probe_stage, 0, 0, NULL);
@@ -510,6 +673,112 @@ check_context_resume(void)
 	resumed = 1;
 	(void) __setcontext(&context);
 	return (0);
+}
+
+static void
+probe_context_entry(long first, long second, long third, long fourth,
+    long fifth, long sixth, long seventh, long eighth, long ninth, long tenth)
+{
+	probe_context_args = first == 1 && second == -2 && third == 3 &&
+	    fourth == 4 && fifth == 5 && sixth == 6 && seventh == 7 &&
+	    eighth == 8 && ninth == -9 && tenth == (1L << 40);
+}
+
+static int
+check_makecontext(void)
+{
+	static ucontext_t caller, callee;
+	static volatile sig_atomic_t entered;
+
+	if (getcontext(&caller) != 0)
+		return (0);
+	if (entered)
+		return (probe_context_args);
+	entered = 1;
+	if (getcontext(&callee) != 0)
+		return (0);
+	callee.uc_link = &caller;
+	callee.uc_stack.ss_sp = probe_context_stack;
+	callee.uc_stack.ss_size = sizeof (probe_context_stack);
+	makecontext(&callee, (void (*)(void))probe_context_entry, 10,
+	    1L, -2L, 3L, 4L, 5L, 6L, 7L, 8L, -9L, 1L << 40);
+	(void) setcontext(&callee);
+	return (0);
+}
+
+typedef struct signal_walk {
+	uintptr_t inner_pc;
+	int seen;
+} signal_walk_t;
+
+static int
+probe_signal_walk(uintptr_t pc, int sig, void *arg)
+{
+	signal_walk_t *walk = arg;
+
+	if (sig == 0)
+		return (0);
+	if (walk->seen == 0 && sig == SIGUSR2 && pc == walk->inner_pc) {
+		walk->seen++;
+		return (0);
+	}
+	if (walk->seen == 1 && sig == SIGUSR1 && pc == probe_outer_pc)
+		walk->seen++;
+	else
+		walk->seen = -1;
+	return (1);
+}
+
+static void
+probe_signal_entry(int sig, siginfo_t *info, void *arg)
+{
+	ucontext_t *interrupted = arg;
+	pid_t pid = gate_call(SYS_getpid, 0, 0, 0, NULL);
+
+	if (info == NULL || info->si_signo != sig || interrupted == NULL)
+		_exit(20);
+	if (sig == SIGUSR1) {
+		probe_outer_pc = interrupted->uc_mcontext.gregs[REG_PC];
+		if (syscall(SYS_kill, pid, SIGUSR2) != 0)
+			_exit(20);
+	} else if (sig == SIGUSR2) {
+		ucontext_t handler;
+		signal_walk_t walk = { interrupted->uc_mcontext.gregs[REG_PC], 0 };
+		uintptr_t base = (uintptr_t)probe_signal_stack;
+		uintptr_t sp = (uintptr_t)interrupted;
+		if (getcontext(&handler) != 0)
+			_exit(22);
+		if (walkcontext(&handler, probe_signal_walk, &walk) != 0)
+			_exit(23);
+		if (walk.seen != 2)
+			_exit(24);
+		probe_signal_frames |= sp >= base &&
+		    sp - base < sizeof (probe_signal_stack) ? 2 : 1;
+	}
+	(void) __setcontext(interrupted);
+	_exit(20);
+}
+
+static int
+check_signal_frames(void)
+{
+	struct sigaction action = { .sa_flags = SA_SIGINFO,
+	    .sa_sigaction = probe_signal_entry };
+	stack_t stack = { .ss_sp = probe_signal_stack,
+	    .ss_size = sizeof (probe_signal_stack) };
+	pid_t pid = gate_call(SYS_getpid, 0, 0, 0, NULL);
+
+	if (__sigaction(SIGUSR1, &action, NULL) != 0 ||
+	    __sigaction(SIGUSR2, &action, NULL) != 0 ||
+	    syscall(SYS_kill, pid, SIGUSR1) != 0 ||
+	    probe_signal_frames != 1 ||
+	    gate_call(SYS_sigaltstack, (long)&stack, 0, 0, NULL) != 0)
+		return (0);
+	action.sa_flags |= SA_ONSTACK;
+	return (__sigaction(SIGUSR1, &action, NULL) == 0 &&
+	    __sigaction(SIGUSR2, &action, NULL) == 0 &&
+	    syscall(SYS_kill, pid, SIGUSR1) == 0 &&
+	    probe_signal_frames == 3);
 }
 
 static int
@@ -579,6 +848,34 @@ check_fp_env(void)
 }
 
 static int
+check_fp_conversion(void)
+{
+	__ieee_flags_type saved;
+	int inexact;
+	double value;
+
+	(void) fpsetround(FP_RP);
+	(void) fpsetmask(FP_X_INV);
+	(void) fpsetsticky(FP_X_DZ);
+	__get_ieee_flags(&saved);
+	if (FLT_ROUNDS != 1 || fpgetmask() != 0 || fpgetsticky() != 0)
+		return (0);
+	__set_ieee_flags(&saved);
+	if (__mul_set(2.0, 4.0, &inexact) != 8.0 || inexact != 0 ||
+	    __mul_set(0x1p-1022, 0x1p-53, &inexact) != 0x1p-1074 ||
+	    inexact == 0)
+		return (0);
+	value = __div_set(1.0, 3.0, &inexact);
+	if (value != 0x1.5555555555556p-2 || inexact == 0 ||
+	    FLT_ROUNDS != 2 || fpgetmask() != FP_X_INV ||
+	    fpgetsticky() != FP_X_DZ)
+		return (0);
+	(void) fpsetmask(0);
+	(void) fpsetsticky(0);
+	return (fpsetround(FP_RN) == FP_RP);
+}
+
+static int
 check_forkall(void)
 {
 	static volatile int value = 1;
@@ -598,6 +895,53 @@ check_forkall(void)
 	    info.si_status == 42 && value == 1);
 }
 
+static int
+check_vfork(void)
+{
+	ulwp_t *self = curthread;
+	sigset_t mask = { .__sigbits = { 1U << (SIGUSR1 - 1) } };
+	sigset_t previous, actual;
+	siginfo_t info;
+	pid_t child;
+
+	if (gate_call(SYS_sigprocmask, SIG_SETMASK, (long)&mask,
+	    (long)&previous, NULL) != 0)
+		return (0);
+	self->ul_sigmask = mask;
+	if (vforkx(-1) != -1 || probe_errno != EINVAL)
+		return (0);
+	child = vfork();
+	if (child == 0) {
+		if (self->ul_vfork != 1 || gate_call(SYS_sigprocmask,
+		    SIG_SETMASK, 0, (long)&actual, NULL) != 0 ||
+		    actual.__sigbits[0] != mask.__sigbits[0])
+			_exit(21);
+		_exit(42);
+	}
+	if (child < 0 || self->ul_vfork != 0 ||
+	    __waitid(P_PID, child, &info, WEXITED) != 0 ||
+	    info.si_pid != child || info.si_code != CLD_EXITED ||
+	    info.si_status != 42)
+		return (0);
+	child = vforkx(0);
+	if (child == 0) {
+		static char *const argv[] = { "/sbin/init", "vfork-exec", NULL };
+		static char *const envp[] = { NULL };
+
+		(void) execve(argv[0], argv, envp);
+		_exit(21);
+	}
+	if (child < 0 || self->ul_vfork != 0 ||
+	    __waitid(P_PID, child, &info, WEXITED) != 0 ||
+	    info.si_pid != child || info.si_code != CLD_EXITED ||
+	    info.si_status != 43 || gate_call(SYS_sigprocmask, SIG_SETMASK,
+	    (long)&previous, (long)&actual, NULL) != 0 ||
+	    actual.__sigbits[0] != mask.__sigbits[0])
+		return (0);
+	self->ul_sigmask = previous;
+	return (1);
+}
+
 int
 main(int argc, char **argv, char **envp)
 {
@@ -606,6 +950,10 @@ main(int argc, char **argv, char **envp)
 	static const char context_pass[] = "Lumaris: Gate libc context resume passed\n";
 	static const char fork_pass[] = "Lumaris: Gate libc fork, COW and wait passed\n";
 	static const char jump_pass[] = "Lumaris: Gate libc jump and FP environment passed\n";
+	static const char fp_conversion_pass[] = "Lumaris: Gate libc FP conversion passed\n";
+	static const char context_args_pass[] = "Lumaris: Gate libc makecontext arguments and return passed\n";
+	static const char vfork_pass[] = "Lumaris: Gate libc vfork and signal mask passed\n";
+	static const char signal_frames_pass[] = "Lumaris: Gate libc nested signal stack walk passed\n";
 	static const char pass[] = "Lumaris: Gate console session probe passed\n";
 	static const char shutdown_fail[] = "Lumaris: Gate shutdown probe failed\n";
 	char fail[] = "Lumaris: Gate console session probe failed (stage 00)\n";
@@ -614,6 +962,9 @@ main(int argc, char **argv, char **envp)
 	long parent, fd;
 	pid_t child;
 
+	if (argc == 2 && argv[1][0] == 'v' &&
+	    gate_call(SYS_getpid, 0, 0, 0, NULL) > 1)
+		_exit(43);
 	probe_stage = 1;
 	if (__curthread() == NULL && prepare_tls(probe_main_thread.tls,
 	    sizeof (probe_main_thread.tls))) {
@@ -634,6 +985,15 @@ main(int argc, char **argv, char **envp)
 		if (!check_jump() || !check_signal_jump(0) || !check_signal_jump(1) ||
 		    !check_fp_env())
 			goto report;
+		probe_stage = 17;
+		if (!check_fp_conversion())
+			goto report;
+		probe_stage = 18;
+		if (!check_makecontext())
+			goto report;
+		probe_stage = 19;
+		if (!check_vfork())
+			goto report;
 		fd = gate_call(SYS_open, (long)"/dev/console", O_WRONLY | O_NOCTTY,
 		    0, NULL);
 		if (fd >= 0) {
@@ -643,12 +1003,27 @@ main(int argc, char **argv, char **envp)
 			(void) __write(fd, context_pass, sizeof (context_pass) - 1);
 			(void) __write(fd, fork_pass, sizeof (fork_pass) - 1);
 			(void) __write(fd, jump_pass, sizeof (jump_pass) - 1);
+			(void) __write(fd, fp_conversion_pass,
+			    sizeof (fp_conversion_pass) - 1);
+			(void) __write(fd, context_args_pass,
+			    sizeof (context_args_pass) - 1);
+			(void) __write(fd, vfork_pass, sizeof (vfork_pass) - 1);
 			(void) gate_call(SYS_close, fd, 0, 0, NULL);
 		}
 		probe_stage = 1;
 		child = __forkx(0);
-		if (child == 0)
+		if (child == 0) {
+			if (!check_signal_frames())
+				_exit(20);
+			fd = gate_call(SYS_open, (long)"/dev/console",
+			    O_WRONLY | O_NOCTTY, 0, NULL);
+			if (fd >= 0) {
+				(void) __write(fd, signal_frames_pass,
+				    sizeof (signal_frames_pass) - 1);
+				(void) __close(fd);
+			}
 			check_console();
+		}
 		if (child > 0 && __waitid(P_PID, child, &info, WEXITED) == 0 &&
 		    info.si_pid == child &&
 		    info.si_code == CLD_EXITED && probe_stage == 1)

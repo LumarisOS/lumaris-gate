@@ -125,10 +125,17 @@ if $test_gate; then
 		    grep -Fq 'Lumaris: Gate libc context resume passed' "$log" &&
 		    grep -Fq 'Lumaris: Gate libc fork, COW and wait passed' "$log" &&
 		    grep -Fq 'Lumaris: Gate libc jump and FP environment passed' "$log" &&
+		    grep -Fq 'Lumaris: Gate libc FP conversion passed' "$log" &&
+		    grep -Fq 'Lumaris: Gate libc makecontext arguments and return passed' "$log" &&
+		    grep -Fq 'Lumaris: Gate libc vfork and signal mask passed' "$log" &&
+		    grep -Fq 'Lumaris: Gate libc nested signal stack walk passed' "$log" &&
 		    grep -Fq 'Lumaris: Gate LWP and ELF TLS probe passed' "$log" &&
+		    grep -Fq 'Lumaris: Gate Doors RPC passed' "$log" &&
 		    grep -Fq 'Lumaris: Gate SI_ARCHITECTURE=loongarch64' "$log" &&
 		    grep -Fq 'Lumaris: Gate console session probe passed' "$log" &&
-		    grep -Fq 'Lumaris: Gate ELF interpreter probe passed' "$log" &&
+		    grep -Fq 'Lumaris: Gate ELF interpreter probe passed (implicit, explicit and nonzero-base AT_PHDR)' "$log" &&
+		    grep -Fq 'Lumaris: Gate AT_EXECFD and mmapobj probe passed' "$log" &&
+		    grep -Fq 'Lumaris: Gate non-root exec credentials probe passed' "$log" &&
 		    { [[ $root_writable == 0 || -z $root_disk ]] ||
 		        grep -Fxq 'Lumaris: halted by Gate'$'\r' "$log"; }; then
 			cat "$log"
