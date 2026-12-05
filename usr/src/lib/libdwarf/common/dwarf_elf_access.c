@@ -112,7 +112,7 @@ typedef struct {
     Dwarf_Small      pointer_size;
     Dwarf_Unsigned   section_count;
     Dwarf_Endianness endianness;
-    Dwarf_Small      machine;
+    Dwarf_Half       machine;
     char             libdwarf_owns_elf;
     dwarf_elf_handle elf;
 

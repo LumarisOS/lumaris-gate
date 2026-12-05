@@ -41,6 +41,9 @@ _dwarf_is_32bit_abs_reloc(unsigned int type, unsigned machine)
     unsigned r = 0;
 
     switch (machine) {
+    case EM_LOONGARCH:
+        r = (type == R_LARCH_32);
+        break;
 #if defined(EM_MIPS) && defined (R_MIPS_32)
     case EM_MIPS:
         r =  (0
@@ -237,6 +240,9 @@ _dwarf_is_64bit_abs_reloc(unsigned int type, unsigned machine)
     unsigned r = 0;
 
     switch (machine) {
+    case EM_LOONGARCH:
+        r = (type == R_LARCH_64 || type == R_LARCH_TLS_DTPREL64);
+        break;
 #if defined(EM_MIPS) && defined (R_MIPS_64)
     case EM_MIPS:
         r = (0

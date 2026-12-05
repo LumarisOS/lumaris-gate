@@ -925,6 +925,12 @@ static const ctf_dwarf_fpmap_t ctf_dwarf_fpmaps[] = {
 		{ 16, { CTF_FP_LDOUBLE, CTF_FP_LDCPLX, CTF_FP_LDIMAGRY } },
 		{ 0, { 0 } },
 	} },
+	{ EM_LOONGARCH, {
+		{ 4, { CTF_FP_SINGLE, CTF_FP_CPLX, CTF_FP_IMAGRY } },
+		{ 8, { CTF_FP_DOUBLE, CTF_FP_DCPLX, CTF_FP_DIMAGRY } },
+		{ 16, { CTF_FP_LDOUBLE, CTF_FP_LDCPLX, CTF_FP_LDIMAGRY } },
+		{ 0, { 0 } },
+	} },
 	{ EM_X86_64, {
 		{ 4, { CTF_FP_SINGLE, CTF_FP_CPLX, CTF_FP_IMAGRY } },
 		{ 8, { CTF_FP_DOUBLE, CTF_FP_DCPLX, CTF_FP_DIMAGRY } },
@@ -3614,6 +3620,10 @@ ctf_dwarf_convert(ctf_convert_t *cch, int fd, Elf *elf, ctf_file_t **fpp,
 	 */
 	ndies = 0;
 	err = ctf_dwarf_count_dies(dw, &derr, &ndies, errbuf, errlen);
+	if (err != 0) {
+		(void) dwarf_finish(dw, &derr);
+		return (err);
+	}
 
 	ctf_dprintf("found %d DWARF CUs\n", ndies);
 

@@ -731,6 +731,18 @@ extern "C" {
 #ifndef EM_BPF
 #define EM_BPF           247
 #endif
+#ifndef EM_LOONGARCH
+#define EM_LOONGARCH     258
+#endif
+#ifndef R_LARCH_32
+#define R_LARCH_32       1
+#endif
+#ifndef R_LARCH_64
+#define R_LARCH_64       2
+#endif
+#ifndef R_LARCH_TLS_DTPREL64
+#define R_LARCH_TLS_DTPREL64 9
+#endif
 
 /* Standard Elf dynamic tags. */
 #ifndef DT_NULL
