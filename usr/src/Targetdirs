@@ -478,6 +478,10 @@ aarch64_DIRS64= \
 	/usr/platform/armv8/lib/fm/topo \
 	/usr/platform/armv8/lib/fm/topo/plugins
 
+loongarch64_DIRS64= \
+	/platform/loongvirt \
+	/platform/loongvirt/kernel
+
 # These are only created on multilib platforms, those where BUILD32 and
 # BUILD64 are both true.  DIRS64 exists everywhere BUILD64 is true.
 DIRSMULTILIB= \
@@ -544,8 +548,7 @@ SYM.DIRS=			\
 	/usr/src		\
 	/usr/tmp
 
-# AArch64 is 64bit only
-$(NOT_AARCH64_BLD)SYM.DIRS +=	\
+$(BUILD32)SYM.DIRS +=		\
 	/lib/32			\
 	/lib/crypto/32		\
 	/lib/secure/32		\
@@ -674,48 +677,33 @@ $(ROOT)/usr/tmp:=			LINKDEST=../var/tmp
 $(ROOT)/usr/lib/locale/POSIX:=		LINKDEST=./C
 $(ROOT)/var/ld/32:=			LINKDEST=.
 
-$(NOT_AARCH64_BLD)$(ROOT)/usr/ucblib/32:=			LINKDEST=.
+$(BUILD32)$(ROOT)/usr/ucblib/32:=	LINKDEST=.
 
-$(BUILD64) $(ROOT)/lib/64:=		LINKDEST=$(MACH64)
-$(BUILD64) $(ROOT)/lib/crypto/64:=	LINKDEST=$(MACH64)
-$(BUILD64) $(ROOT)/lib/secure/64:=	LINKDEST=$(MACH64)
-$(BUILD64) $(ROOT)/usr/lib/64:=		LINKDEST=$(MACH64)
-$(BUILD64) $(ROOT)/usr/lib/dtrace/64:=	LINKDEST=$(MACH64)
-$(BUILD64) $(ROOT)/usr/lib/elfedit/64:=	LINKDEST=$(MACH64)
-$(BUILD64) $(ROOT)/usr/lib/brand/sn1/64:=	LINKDEST=$(MACH64)
-$(BUILD64) $(ROOT)/usr/lib/brand/solaris10/64:=	LINKDEST=$(MACH64)
-$(BUILD64) $(ROOT)/usr/lib/fm/64 := LINKDEST=$(MACH64)
-$(BUILD64) $(ROOT)/usr/lib/fm/topo/plugins/64 := LINKDEST=$(MACH64)
-$(BUILD64) $(ROOT)/usr/lib/lwp/64:=	LINKDEST=$(MACH64)
-$(BUILD64) $(ROOT)/usr/lib/link_audit/64:=	LINKDEST=$(MACH64)
-$(BUILD64) $(ROOT)/usr/lib/scsi/64:=	LINKDEST=$(MACH64)
-$(BUILD64) $(ROOT)/usr/lib/secure/64:=	LINKDEST=$(MACH64)
-$(BUILD64) $(ROOT)/usr/lib/security/64:=	LINKDEST=$(MACH64)
-$(BUILD64) $(ROOT)/usr/lib/varpd/64:=	LINKDEST=$(MACH64)
-$(BUILD64) $(ROOT)/usr/xpg4/lib/64:=	LINKDEST=$(MACH64)
-$(BUILD64) $(ROOT)/var/ld/64:=		LINKDEST=$(MACH64)
-$(BUILD64) $(ROOT)/usr/ucblib/64:=	LINKDEST=$(MACH64)
+sparcv9_LIB64_LINKDEST=		$(MACH64)
+amd64_LIB64_LINKDEST=		$(MACH64)
+aarch64_LIB64_LINKDEST=		.
+loongarch64_LIB64_LINKDEST=	.
+LIB64_LINKDEST=			$($(MACH64)_LIB64_LINKDEST)
 
-# AArch64 is 64bit only, so these links need fixing up in that case
-$(AARCH64_BLD) $(ROOT)/lib/64:=		LINKDEST=.
-$(AARCH64_BLD) $(ROOT)/lib/crypto/64:=	LINKDEST=.
-$(AARCH64_BLD) $(ROOT)/lib/secure/64:=	LINKDEST=.
-$(AARCH64_BLD) $(ROOT)/usr/lib/scsi/64:=	LINKDEST=.
-$(AARCH64_BLD) $(ROOT)/usr/lib/64:=		LINKDEST=.
-$(AARCH64_BLD) $(ROOT)/usr/lib/dtrace/64:=	LINKDEST=.
-$(AARCH64_BLD) $(ROOT)/usr/lib/elfedit/64:=	LINKDEST=.
-$(AARCH64_BLD) $(ROOT)/usr/lib/brand/sn1/64:=	LINKDEST=.
-$(AARCH64_BLD) $(ROOT)/usr/lib/brand/solaris10/64:=	LINKDEST=.
-$(AARCH64_BLD) $(ROOT)/usr/lib/fm/64 :=	LINKDEST=.
-$(AARCH64_BLD) $(ROOT)/usr/lib/fm/topo/plugins/64 := LINKDEST=.
-$(AARCH64_BLD) $(ROOT)/usr/lib/lwp/64:=	LINKDEST=.
-$(AARCH64_BLD) $(ROOT)/usr/lib/link_audit/64:=	LINKDEST=.
-$(AARCH64_BLD) $(ROOT)/usr/lib/secure/64:=	LINKDEST=.
-$(AARCH64_BLD) $(ROOT)/usr/lib/security/64:=	LINKDEST=.
-$(AARCH64_BLD) $(ROOT)/usr/lib/varpd/64:=	LINKDEST=.
-$(AARCH64_BLD) $(ROOT)/usr/xpg4/lib/64:=	LINKDEST=.
-$(AARCH64_BLD) $(ROOT)/var/ld/64:=		LINKDEST=.
-$(AARCH64_BLD) $(ROOT)/usr/ucblib/64:=	LINKDEST=.
+$(BUILD64) $(ROOT)/lib/64 \
+	$(ROOT)/lib/crypto/64 \
+	$(ROOT)/lib/secure/64 \
+	$(ROOT)/usr/lib/64 \
+	$(ROOT)/usr/lib/dtrace/64 \
+	$(ROOT)/usr/lib/elfedit/64 \
+	$(ROOT)/usr/lib/brand/sn1/64 \
+	$(ROOT)/usr/lib/brand/solaris10/64 \
+	$(ROOT)/usr/lib/fm/64 \
+	$(ROOT)/usr/lib/fm/topo/plugins/64 \
+	$(ROOT)/usr/lib/lwp/64 \
+	$(ROOT)/usr/lib/link_audit/64 \
+	$(ROOT)/usr/lib/scsi/64 \
+	$(ROOT)/usr/lib/secure/64 \
+	$(ROOT)/usr/lib/security/64 \
+	$(ROOT)/usr/lib/varpd/64 \
+	$(ROOT)/usr/xpg4/lib/64 \
+	$(ROOT)/var/ld/64 \
+	$(ROOT)/usr/ucblib/64 := LINKDEST=$(LIB64_LINKDEST)
 
 #
 # x86-specific
