@@ -30,7 +30,6 @@
 #include <sys/cmn_err.h>
 #if !defined(__loongarch64)
 #include <sys/trap.h>
-#include <sys/x_call.h>
 #endif
 #include <sys/t_lock.h>
 #include <sys/avintr.h>
@@ -40,6 +39,9 @@
 #include <sys/machsystm.h>
 #include <sys/sunddi.h>
 #include <sys/cpuvar.h>
+#if !defined(__loongarch64)
+#include <sys/x_call.h>
+#endif
 #include <sys/atomic.h>
 #include <sys/smp_impldefs.h>
 #include <sys/sdt.h>
