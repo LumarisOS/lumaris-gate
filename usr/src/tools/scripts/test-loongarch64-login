@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+
+import argparse
+import errno
+import getpass
+import os
+from pathlib import Path
+import pty
+import re
+import secrets
+import select
+import signal
+import subprocess
+import sys
+import time
+import tty
+
+
+class Console:
+    def __init__(self, descriptor, timeout):
+        self.descriptor = descriptor
+        self.timeout = timeout
+        self.pending = b''
+        self.transcript = b''
+
+    def send(self, line):
+        os.write(self.descriptor, line + b'\r')
+
+    def expect(self, pattern, description):
+        deadline = time.monotonic() + self.timeout
+        while True:
+            match = re.search(pattern, self.pending)
+            if match is not None:
+                before = self.pending[:match.start()]
+                self.pending = self.pending[match.end():]
+                return before, match
+
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not select.select(
+                    [self.descriptor], [], [], remaining)[0]:
+                raise RuntimeError(f'timed out waiting for {description}')
+            try:
+                chunk = os.read(self.descriptor, 4096)
+            except OSError as error:
+                if error.errno != errno.EIO:
+                    raise
+                chunk = b''
+            if not chunk:
+                raise RuntimeError(f'QEMU exited while waiting for {description}')
+            self.pending = (self.pending + chunk)[-65536:]
+            self.transcript = (self.transcript + chunk)[-65536:]
+
+    def login(self, user, password):
+        self.send(user.encode('ascii'))
+        self.expect(rb'(?m)^Password:[ \t]*', 'the PAM password prompt')
+        self.send(password)
+
+    def command(self, command):
+        token = secrets.token_hex(12).encode('ascii')
+        marker = b'__lumaris_' + token
+        self.send(command + b"; printf '\\n%s%s=%s\\n' __lumaris_ " + token + b' "$?"')
+        output, match = self.expect(
+            rb'(?m)^' + marker + rb'=([0-9]+)\r*\n', command.decode('ascii'))
+        if match.group(1) != b'0':
+            raise RuntimeError(f'{command.decode("ascii")} exited {match.group(1).decode()}')
+        return [line.strip() for line in output.splitlines() if line.strip()]
+
+
+def verify(console, user, uid, password, wrong_password):
+    login_prompt = rb'(?m)^[^\r\n]*\blogin: '
+    console.expect(login_prompt, 'the ttymon login prompt')
+    console.login(user, wrong_password)
+    console.expect(rb'(?m)^Login incorrect\r*\n', 'rejection of the incorrect password')
+    console.expect(login_prompt, 'the login prompt after rejection')
+    console.login(user, password)
+    console.expect(rb'(?m)^[^\r\n]*\$ $', 'the ordinary user shell prompt')
+
+    expected = (
+        (b'/usr/bin/id -u', str(uid).encode('ascii')),
+        (b'/usr/bin/id -un', user.encode('ascii')),
+        (b'/usr/bin/uname -s', b'SunOS'),
+        (b'/usr/bin/uname -p', b'loongarch64'),
+        (b'/usr/bin/svcs -H -o state svc:/system/console-login:default', b'online'),
+    )
+    for command, value in expected:
+        if value not in console.command(command):
+            raise RuntimeError(f'{command.decode()} did not report {value.decode()}')
+    for command in (b'/usr/sbin/psrinfo', b'/sbin/mount -p', b'/usr/bin/svcs -xv'):
+        console.command(command)
+
+    console.send(b'exit')
+    console.expect(login_prompt, 'the ttymon login prompt after logout')
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Test authenticated illumos serial login in QEMU')
+    parser.add_argument('--user', required=True, help='existing test account with a POSIX login shell')
+    parser.add_argument('--uid', required=True, type=int, help='expected non-root UID')
+    parser.add_argument('--password-file', type=Path, help='read the password from a one-line file')
+    parser.add_argument('esp', type=Path)
+    parser.add_argument('firmware', nargs='*', type=Path, metavar='FIRMWARE')
+    args = parser.parse_args()
+    if len(args.firmware) not in (0, 2):
+        parser.error('provide both firmware code and vars, or neither')
+    if not re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_.-]*', args.user) or args.uid <= 0:
+        parser.error('provide an ordinary account name and its positive UID')
+    if not os.environ.get('QEMU_ROOT_DISK') or os.environ.get('QEMU_ROOT_WRITABLE') != '1':
+        parser.error('set QEMU_ROOT_DISK to the installed root and QEMU_ROOT_WRITABLE=1')
+    timeout = os.environ.get('QEMU_TIMEOUT', '180')
+    if not re.fullmatch(r'[1-9][0-9]{0,5}', timeout):
+        parser.error('QEMU_TIMEOUT must be a positive integer (seconds)')
+
+    if args.password_file is None:
+        password = getpass.getpass('Guest account password: ').encode()
+    else:
+        password = args.password_file.read_bytes().removesuffix(b'\n').removesuffix(b'\r')
+    if not password or any(byte < 32 or byte == 127 for byte in password):
+        parser.error('the guest password must be nonempty and contain no control characters')
+    wrong_password = secrets.token_hex(16).encode('ascii')
+    while wrong_password == password:
+        wrong_password = secrets.token_hex(16).encode('ascii')
+
+    runner = Path(__file__).resolve().with_name('run-loongarch64-qemu')
+    master, slave = pty.openpty()
+    tty.setraw(slave)
+    console = Console(master, int(timeout))
+    qemu = None
+    try:
+        qemu = subprocess.Popen([runner, args.esp, *args.firmware], stdin=slave,
+                                stdout=slave, stderr=slave, start_new_session=True)
+        os.close(slave)
+        slave = None
+        verify(console, args.user, args.uid, password, wrong_password)
+    except (OSError, RuntimeError) as error:
+        transcript = console.transcript.replace(password, b'[redacted]')
+        transcript = transcript.replace(wrong_password, b'[redacted]')
+        sys.stderr.buffer.write(transcript)
+        print(f'\nSerial login test failed: {error}', file=sys.stderr)
+        return 1
+    finally:
+        if qemu is not None and qemu.poll() is None:
+            try:
+                os.killpg(qemu.pid, signal.SIGTERM)
+                qemu.wait(timeout=5)
+            except ProcessLookupError:
+                qemu.wait()
+            except subprocess.TimeoutExpired:
+                os.killpg(qemu.pid, signal.SIGKILL)
+                qemu.wait()
+        if slave is not None:
+            os.close(slave)
+        os.close(master)
+
+    print(f'LoongArch64 illumos login passed for {args.user} (UID {args.uid})')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

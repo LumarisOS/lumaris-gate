@@ -16,7 +16,7 @@ secondary CPU wakeup and remote IPIs. Gate scheduling currently runs on CPU0.
 Install a LoongArch64 GCC cross compiler, GNU binutils with the
 `pei-loongarch64` objcopy target (tested with GNU binutils 2.46), `mtools`,
 `qemu-system-loongarch64`, and LoongArch64 EDK II firmware. The bootstrap
-and link probe prefer `loongarch64-illumos-` when its GCC is installed;
+and link probe prefer `loongarch64-unknown-solaris2.11-` when its GCC is installed;
 otherwise they use `loongarch64-linux-gnu-` for freestanding code generation
 only. `CROSS_COMPILE` selects a prefix explicitly, including a suitably
 equipped `loongarch64-unknown-elf-`. The EFI and kernel builds exclude
@@ -24,7 +24,7 @@ standard include directories, remove Linux target macros, and link directly
 with `ld` without startup objects or target libraries. The image builder
 rejects `PT_INTERP` and `PT_DYNAMIC` in the EFI intermediate ELF and `unix`.
 The fallback does not build illumos user programs and is not a substitute
-for a validated `loongarch64-illumos-gcc` toolchain.
+for a validated `loongarch64-unknown-solaris2.11-gcc` toolchain.
 
 From the gate root, choose a build directory that does not yet exist:
 
@@ -71,13 +71,18 @@ root device.
 fixture=$(mktemp -d)
 archive="$fixture/archive"
 disk="$fixture/disk"
-mkdir -p "$archive"/{dev,devices,etc/dfs,etc/svc/volatile,proc,sbin,system/{boot,contract,object},tmp,var}
+mkdir -p "$archive"/{dev/fd,devices,etc/dfs,etc/svc/volatile,proc,sbin,system/{boot,contract,object},tmp,var}
 cp -R "$out/kernel" "$archive/kernel"
 cp usr/src/uts/riscv64/os/name_to_sysnum "$archive/etc/name_to_sysnum"
 touch "$archive"/etc/{driver_classes,minor_perm,mnttab,dfs/sharetab}
 printf '#path_to_inst_bootstrap_1\n' > "$archive/etc/path_to_inst"
-printf 'vioblk "pci1af4,1042"\n' > "$archive/etc/driver_aliases"
+printf 'vioblk "pci1af4,1042"\npseudo "zconsnex"\n' > "$archive/etc/driver_aliases"
 ln -s ../devices/pseudo/cn@0:console "$archive/dev/console"
+ln -s ../devices/pseudo/mm@0:null "$archive/dev/null"
+ln -s ../devices/pseudo/mm@0:zero "$archive/dev/zero"
+ln -s ../devices/pseudo/kstat@0:kstat "$archive/dev/kstat"
+ln -s ../devices/pseudo/random@0:urandom "$archive/dev/urandom"
+ln -s ../devices/pseudo/sysmsg@0:msglog "$archive/dev/msglog"
 cat > "$archive/etc/name_to_major" <<'EOF'
 rootnex 0
 ramdisk 1
@@ -94,6 +99,13 @@ laecam 11
 vioblk 12
 blkdev 13
 dld 14
+kstat 15
+log 16
+mm 17
+random 18
+sad 19
+sysevent 20
+sysmsg 21
 EOF
 cat > "$archive/etc/system" <<'EOF'
 rootfs: hsfs
@@ -115,8 +127,12 @@ QEMU_ROOT_DISK="$fixture/root.iso" usr/src/tools/scripts/run-loongarch64-qemu \
 ```
 
 The test checks HSFS on the VirtIO `blkdev` child, serial input and output
-through `/dev/console`, the six startup mounts and writable tmpfs, and
-entry into the probe ELF interpreter. It checks `AT_PHDR` for three PIEs
+through `/dev/console`, startup mounts, descriptor access via `fdfs`,
+writable tmpfs, `/dev/null`, `/dev/zero`, `/dev/urandom`, the kstat chain
+ioctl, and forwarding from `/dev/msglog` to the serial console. It also
+checks entry into the probe ELF interpreter. The kernel exercises DDI peek and
+poke on a mapped page and verifies both operations fail after the mapping
+is removed. It checks `AT_PHDR` for three PIEs
 with implicit headers, explicit `PT_PHDR`, and implicit headers at a
 nonzero link address. It then exercises
 `AT_EXECFD` and `mmapobj(2)` for the `ET_DYN` executable whose load segment
@@ -400,9 +416,22 @@ interpreter are test binaries, not `/sbin/init` and `ld.so.1` from a
 production userland build. The Doors test does not start SMF or authenticate
 a user.
 
-Use a `loongarch64-illumos-gcc` target toolchain and the Gate link-editor
-to build libc, CRT objects and the production runtime linker. LP64D Object
-ABI v1 uses ELF `e_flags=0x43` and `/lib/ld.so.1` as `PT_INTERP`.
+Use a `loongarch64-unknown-solaris2.11-gcc` target toolchain and the Gate
+link-editor to build libc, CRT objects and the production runtime linker.
+On an illumos build host, set `LUMARIS_CROSS` to the toolchain installation
+prefix and select the target explicitly:
+
+```sh
+export LUMARIS_CROSS=/opt/loongarch64-illumos
+usr/src/tools/scripts/bldenv -T loongarch64 usr/src/tools/env/lumaris-loongarch64.sh
+```
+
+The environment checks the target and Solaris compiler definitions before
+configuring the build. Use `-T loongarch64` with `nightly` as well.
+The architecture headers are installed by `usr/src/uts`'s `install_h`
+target for `MACH=loongarch64`.
+
+LP64D Object ABI v1 uses ELF `e_flags=0x43` and `/lib/ld.so.1` as `PT_INTERP`.
 The build stages `libc.so.1` and `ld.so.1` in `/lib`, compatibility links
 in `/usr/lib`, and CRT objects in `/usr/lib`. It builds `libc_pic.a` for
 the runtime linker in the workspace without installing it. The optional
@@ -421,7 +450,20 @@ On a writable root, boot the real `/sbin/init` with `/etc/inittab`,
 `svc.startd`, `svc.configd` and the `system/console-login` service, so the
 console uses `ttymon` and `/usr/bin/login` with the installed PAM and account
 configuration. Run the QEMU script without `--test-gate` for an interactive
-console. Verify that an incorrect password does not yield a shell; then
-log in as a test account and run `id`, `uname -p`, `psrinfo`, `mount -p`,
-and `svcs -xv`. Require both the expected account identity and successful
-execution of the native commands before reporting a working login.
+console. To verify login automatically, use a disposable copy of the
+installed root disk with a password-protected ordinary test account and a
+POSIX shell with a prompt ending in `$ ` in the C locale. For a ZFS root,
+set `QEMU_ROOT_ZFS_DATASET` to the installed boot dataset as well.
+
+```sh
+QEMU_ROOT_DISK="$fixture/root.img" QEMU_ROOT_WRITABLE=1 \
+    usr/src/tools/scripts/test-loongarch64-login --user logincheck --uid 101 \
+    "$fixture/gate-esp.img" "$firmware/QEMU_EFI.fd" "$firmware/QEMU_VARS.fd"
+```
+
+The test prompts for the guest password. For unattended use, supply
+`--password-file` with a private one-line password file. The test checks
+that PAM rejects an incorrect password, confirms the UID and account name
+after a successful login, verifies `SunOS` and `loongarch64` with `uname`,
+checks that the SMF console login service is online, and runs `psrinfo`,
+`mount -p` and `svcs -xv`. It also waits for the login prompt after logout.
