@@ -76,10 +76,12 @@ extern "C" {
  * versions of these functions, else all hope is lost.
  */
 
+#ifndef _LIBC_MEMFUNC_IMPL
 #pragma	redefine_extname	memcmp		_memcmp
 #pragma	redefine_extname	memcpy		_memcpy
 #pragma	redefine_extname	memmove		_memmove
 #pragma	redefine_extname	memset		_memset
+#endif
 
 #endif
 

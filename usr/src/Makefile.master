@@ -163,6 +163,8 @@ BLD_JAVA_11=	$(POUND_SIGN)
 i386_GNUC_ROOT=		/usr/gcc/10
 aarch64_GNUC_ROOT=	/usr/gcc/10
 loongarch64_GNUC_ROOT=	/opt/loongarch64-illumos
+LOONGARCH64_TRIPLE=	loongarch64-unknown-solaris2.11
+LOONGARCH64_GCC=	$(loongarch64_GNUC_ROOT)/bin/$(LOONGARCH64_TRIPLE)-gcc
 GNUC_ROOT=		$($(MACH)_GNUC_ROOT)
 GCCLIBDIR=		$(GNUC_ROOT)/lib
 GCCLIBDIR64=		$(GNUC_ROOT)/lib/$(MACH64)
@@ -407,12 +409,18 @@ CC32BITCALLERS=		-_gcc=-massume-32bit-callers
 # Additionally, we wish to prevent optimisations which cause GCC to clone
 # functions -- in particular, these may cause unhelpful symbols to be
 # emitted instead of function names
-CCNOAUTOINLINE= \
+CCNOAUTOINLINE_FLAGS= \
 	-_gcc=-fno-inline-small-functions \
 	-_gcc=-fno-inline-functions-called-once \
 	-_gcc=-fno-ipa-cp \
-	-_gcc=-fno-ipa-icf \
-	-_gcc=-fno-clone-functions
+	-_gcc=-fno-ipa-icf
+
+CCNOAUTOINLINE= $(CCNOAUTOINLINE_FLAGS) $($(MACH)_CCNOCLONE)
+NATIVE_CCNOAUTOINLINE= $(CCNOAUTOINLINE_FLAGS) $($(NATIVE_MACH)_CCNOCLONE)
+sparc_CCNOCLONE= -_gcc=-fno-clone-functions
+i386_CCNOCLONE= -_gcc=-fno-clone-functions
+aarch64_CCNOCLONE= -_gcc=-fno-clone-functions
+loongarch64_CCNOCLONE= -_gcc=-fno-ipa-cp-clone
 
 # GCC may put functions in different named sub-sections of .text based on
 # their presumed calling frequency.  At least in the kernel, where we actually
@@ -566,7 +574,7 @@ amd64_CFLAGS=	$(amd64_XARCH)
 aarch64_CFLAGS=	$(aarch64_XARCH) -_gcc=-mno-outline-atomics \
 	-_gcc=-mtls-dialect=trad
 loongarch64_CFLAGS=	-_gcc=-march=la64v1.0 -_gcc=-mabi=lp64d \
-	-_gcc=-mno-relax -_gcc=-mtls-dialect=trad
+	-_gcc=-mno-lsx -_gcc=-mno-lasx -_gcc=-mno-relax -_gcc=-mtls-dialect=trad
 
 $(MACH)_ASFLAGS=	$($(MACH)_CFLAGS)
 $(MACH64)_ASFLAGS=	$($(MACH64)_CFLAGS)
@@ -673,7 +681,7 @@ CFLAGS64=       $(CSYSROOT) $(COPTFLAG64) $($(MACH64)_CFLAGS) \
 # run on the build machine (also known as the NATIVE_BUILD).
 #
 NATIVE_CFLAGS=	$($(NATIVE_MACH)_COPTFLAG) $($(NATIVE_MACH)_CFLAGS) \
-		$(CERRWARN) $(CSTD) $(CCNOAUTOINLINE) \
+		$(CERRWARN) $(CSTD) $(NATIVE_CCNOAUTOINLINE) \
 		$(CCNOREORDER) $(CCNOAGGRESSIVELOOPS) $(CCINLINESIZE) \
 		$(CSOURCEDEBUGFLAGS) $(CUSERFLAGS)
 
@@ -683,7 +691,7 @@ NATIVE_CCFLAGS=	$($(NATIVE_MACH)_CCOPTFLAG) $($(NATIVE_MACH)_CCFLAGS) \
 		$(CCSOURCEDEBUGFLAGS) $(CCUSERFLAGS)
 
 NATIVE_CFLAGS64=	$(COPTFLAG64) $($(NATIVE_MACH64)_CFLAGS) \
-		$(CERRWARN) $(CSTD) $(CCNOAUTOINLINE) \
+		$(CERRWARN) $(CSTD) $(NATIVE_CCNOAUTOINLINE) \
 		$(CCNOREORDER) $(CCNOAGGRESSIVELOOPS) $(CCINLINESIZE) \
 		$(CSOURCEDEBUGFLAGS) $(CUSERFLAGS64)
 
@@ -895,8 +903,8 @@ i386_PRIMARY_CC=	gcc10,$(i386_GNUC_ROOT)/bin/gcc,gnu
 i386_PRIMARY_CCC=	gcc10,$(i386_GNUC_ROOT)/bin/g++,gnu
 aarch64_PRIMARY_CC=	gcc10,$(aarch64_GNUC_ROOT)/bin/gcc,gnu
 aarch64_PRIMARY_CCC=	gcc10,$(aarch64_GNUC_ROOT)/bin/g++,gnu
-loongarch64_PRIMARY_CC=	gcc,$(loongarch64_GNUC_ROOT)/bin/loongarch64-illumos-gcc,gnu
-loongarch64_PRIMARY_CCC=	gcc,$(loongarch64_GNUC_ROOT)/bin/loongarch64-illumos-g++,gnu
+loongarch64_PRIMARY_CC=	gcc,$(LOONGARCH64_GCC),gnu
+loongarch64_PRIMARY_CCC=	gcc,$(loongarch64_GNUC_ROOT)/bin/$(LOONGARCH64_TRIPLE)-g++,gnu
 
 CW_CC_COMPILERS=	$($(MACH)_PRIMARY_CC:%=--primary %) \
 			$($(MACH)_SHADOW_CCS:%=--shadow %)

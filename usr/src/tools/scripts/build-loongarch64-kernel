@@ -13,8 +13,8 @@ out=$1
 archive=${2:-}
 cross=${CROSS_COMPILE:-}
 if [[ -z $cross ]]; then
-	if command -v loongarch64-illumos-gcc >/dev/null; then
-		cross=loongarch64-illumos-
+	if command -v loongarch64-unknown-solaris2.11-gcc >/dev/null; then
+		cross=loongarch64-unknown-solaris2.11-
 	else
 		cross=loongarch64-linux-gnu-
 	fi

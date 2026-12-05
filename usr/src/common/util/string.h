@@ -32,6 +32,7 @@
 #define	_COMMON_UTIL_STRING_H
 
 #include <sys/types.h>
+#include <sys/va_list.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -39,7 +40,7 @@ extern "C" {
 
 #if !defined(_KMDB) && (!defined(_BOOT) || defined(__sparc))
 
-extern size_t vsnprintf(char *, size_t, const char *, va_list);
+extern size_t vsnprintf(char *, size_t, const char *, __va_list);
 /*PRINTFLIKE3*/
 extern size_t snprintf(char *, size_t, const char *, ...);
 
@@ -47,7 +48,7 @@ extern size_t snprintf(char *, size_t, const char *, ...);
 
 /*PRINTFLIKE2*/
 extern int sprintf(char *, const char *, ...);
-extern int vsprintf(char *, const char *, va_list);
+extern int vsprintf(char *, const char *, __va_list);
 
 #endif /* _BOOT && __sparc */
 #endif /* !_KMDB && (!_BOOT || __sparc) */

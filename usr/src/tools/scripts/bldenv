@@ -75,7 +75,7 @@ typeset -r USAGE=$'+
     unless the -F flag is specified in the nightly file.]
 [t?set up environment to use the tools in usr/src/tools (this is the
     default, use +t to use the tools from /opt/onbld)]
-[T?perform a build targetting the specified ISA (aarch64/i386)]:[<target>]
+[T?perform a build targeting the specified ISA (aarch64/i386/loongarch64)]:[<target>]
 
 
 <env_file> [command]
@@ -221,13 +221,14 @@ fi
 
 if [[ -f "$1" ]]; then
 	if [[ "$1" == */* ]]; then
-		source "$1"
+		source "$1" || fatal_error "Could not load build environment: $1"
 	else
-		source "./$1"
+		source "./$1" || fatal_error "Could not load build environment: $1"
 	fi
 else
 	if [[ -f "/opt/onbld/env/$1" ]]; then
-		source "/opt/onbld/env/$1"
+		source "/opt/onbld/env/$1" ||
+		    fatal_error "Could not load build environment: /opt/onbld/env/$1"
 	else
 		printf \
 		    'Cannot find env file as either %s or /opt/onbld/env/%s\n' \

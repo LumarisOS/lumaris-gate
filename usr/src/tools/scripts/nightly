@@ -499,7 +499,7 @@ Where:
 	-B WS	bringover from WS (directory or URL)
 	-b BR   bringover branch BR
 	-d WS	do build in WS (directory)
-	-T MACH Build for MACH (aarch64, i386)
+	-T MACH Build for MACH (aarch64, i386, loongarch64)
 	-V VERS set the build version string to VERS
 
 	<env_file>  file in Bourne shell syntax that sets and exports
@@ -680,15 +680,16 @@ if [ -f /etc/nightly.conf ]; then
 	. /etc/nightly.conf
 fi
 
-if [ -f $1 ]; then
+if [ -f "$1" ]; then
 	if [[ $1 == */* ]]; then
-		. $1
+		. "$1" || fatal_error "Could not load build environment: $1"
 	else
-		. ./$1
+		. "./$1" || fatal_error "Could not load build environment: $1"
 	fi
 else
-	if [ -f $OPTHOME/onbld/env/$1 ]; then
-		. $OPTHOME/onbld/env/$1
+	if [ -f "$OPTHOME/onbld/env/$1" ]; then
+		. "$OPTHOME/onbld/env/$1" ||
+		    fatal_error "Could not load build environment: $OPTHOME/onbld/env/$1"
 	else
 		echo "Cannot find env file as either $1 or $OPTHOME/onbld/env/$1"
 		exit 1

@@ -187,6 +187,8 @@ i386_ROOTDIRS=	$(ROOTDIR)/dktp $(ROOTDIR)/sata
 
 aarch64_ROOTDIRS=	$(ROOTDIR)/dktp $(ROOTDIR)/sata
 
+loongarch64_ROOTDIRS=	$(ROOTDIR)/dktp $(ROOTDIR)/sata
+
 ROOTDIRS=			\
 	$(ROOTDIR)		\
 	$(ROOTDIR)/audio	\

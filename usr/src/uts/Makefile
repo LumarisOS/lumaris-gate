@@ -171,6 +171,7 @@ DYNHDRDIRS =	common/gssapi \
 sparc_HDRDIRS= sun/sys
 i386_HDRDIRS= i86pc/vm i86xpv/vm
 aarch64_HDRDIRS= aarch64/asm aarch64/sys
+loongarch64_HDRDIRS= loongarch64/sys
 
 HDRDIRS= $(COMMON_HDRDIRS) $($(MACH)_HDRDIRS)
 install_h check: $(HDRDIRS) $($(MACH)_ARCHITECTURES)

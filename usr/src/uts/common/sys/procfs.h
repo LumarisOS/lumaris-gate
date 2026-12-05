@@ -48,7 +48,11 @@ extern "C" {
  * to be 1 before including <sys/procfs.h>.
  */
 #ifndef	_STRUCTURED_PROC
+#if defined(__loongarch64)
+#define	_STRUCTURED_PROC	1
+#else
 #define	_STRUCTURED_PROC	0
+#endif
 #endif
 
 #if !defined(_KERNEL) && _STRUCTURED_PROC == 0

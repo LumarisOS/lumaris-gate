@@ -47,9 +47,9 @@ $(DYNLIB) := BUILD.SO = libgcc=`$(LIBGCC_CC) $(LIBGCC_FLAGS) \
 	-print-libgcc-file-name` && test -f "$$libgcc" && \
 	$(LD) -o $@ $(GSHARED) $(DYNFLAGS) $(PICS) $(ALTPICS) $(EXTPICS) "$$libgcc"
 
-LIBGCC_CC =	$(loongarch64_GNUC_ROOT)/bin/loongarch64-illumos-gcc
+LIBGCC_CC =	$(LOONGARCH64_GCC)
 LIBGCC_FLAGS =	-march=la64v1.0 -mabi=lp64d
-GENASSYM =	$(SRC)/tools/scripts/genassym.sh
+GENASSYM =	$(SHELL) $(SRC)/tools/scripts/genassym.sh
 CSTD =		$(CSTD_GNU99)
 CPPFLAGS =	-D_REENTRANT -I. -I$(LIBCBASE)/inc -I$(LIBCDIR)/inc \
 		$(CPPFLAGS.master)
@@ -71,6 +71,8 @@ $(PORTSTDIO_W:%=pics/%) $(PORTPRINT_W:%=pics/%) := CPPFLAGS += -D_WIDE
 $(PORTI18N_COND:%=pics/%) := CPPFLAGS += -D_WCS_LONGLONG
 pics/arc4random.o := CPPFLAGS += -I$(SRC)/common/crypto/chacha
 pics/file_decim.o pics/func_decim.o pics/string_decim.o := SMOFF += indenting
+pics/memcmp.o pics/memcpy.o pics/memmove.o pics/memset.o := \
+	CPPFLAGS += -D_LIBC_MEMFUNC_IMPL
 pics/memcpy.o pics/memmove.o pics/memset.o pics/strlen.o := \
 	CFLAGS64 += -_gcc=-fno-tree-loop-distribute-patterns
 

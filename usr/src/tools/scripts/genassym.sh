@@ -203,13 +203,13 @@ if [ $ccode = 1 ] ; then
 elif [ $fcode = 1 ]; then
 	# Kill all of the "#" and "$" modifiers; locore.s already
 	# prepends the correct "constant" modifier.
-	"$@" -S ${genassym_temp}/assym.c -o /dev/stdout | sed -e 's/\$//g' | \
+	"$@" -S ${genassym_temp}/assym.c -o ${genassym_temp}/genassym.out && \
+	    sed -e 's/\$//g' < ${genassym_temp}/genassym.out | \
 	    sed -n 's/.*XYZZY//gp'
 else
 	# Kill all of the "#" and "$" modifiers; locore.s already
 	# prepends the correct "constant" modifier.
-	"$@" -S ${genassym_temp}/assym.c -o /dev/stdout > \
-	    ${genassym_temp}/genassym.out && \
+	"$@" -S ${genassym_temp}/assym.c -o ${genassym_temp}/genassym.out && \
 	    sed -e 's/#//g' -e 's/\$//g' < ${genassym_temp}/genassym.out | \
 	    sed -n 's/.*XYZZY/#define/gp'
 fi
