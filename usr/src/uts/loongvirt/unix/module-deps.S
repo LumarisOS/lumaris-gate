@@ -47,6 +47,8 @@
 #elif defined(LA_MODULE_SWRAND)
 	needed misc/kcf
 	needed misc/sha1
+#elif defined(LA_MODULE_RANDOM)
+	needed misc/kcf
 #elif defined(LA_MODULE_TS)
 	needed sched/TS_DPTBL
 #elif defined(LA_MODULE_VIOBLK)

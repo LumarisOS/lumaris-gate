@@ -11,6 +11,7 @@
 #if defined(LA_GATE_MAIN_PROBE)
 #include <sys/la_ddi.h>
 #include <sys/consdev.h>
+#include <sys/sunddi.h>
 #endif
 #include <sys/cpuvar.h>
 #include <sys/disp.h>
@@ -686,6 +687,9 @@ boot_hat_test(void)
 	uint64_t copy = 0;
 	caddr_t alias = (caddr_t)mapped + PAGESIZE;
 	size_t before_mapped = hat_get_mapped_size(kas.a_hat);
+#if defined(LA_GATE_MAIN_PROBE)
+	int64_t peeked;
+#endif
 
 	if (pa == 0 || pp == NULL)
 		la_boot_fail("cannot allocate HAT test page");
@@ -693,6 +697,13 @@ boot_hat_test(void)
 	hat_memload(kas.a_hat, (caddr_t)mapped, pp,
 	    PROT_READ | PROT_WRITE | HAT_NOSYNC, HAT_LOAD_LOCK | HAT_NO_KALLOC);
 	*mapped = LA_BOOT_MAGIC;
+#if defined(LA_GATE_MAIN_PROBE)
+	VERIFY(ddi_peek64(NULL, (void *)mapped, &peeked) == DDI_SUCCESS &&
+	    (uint64_t)peeked == LA_BOOT_MAGIC);
+	VERIFY(ddi_poke32(NULL, (void *)mapped, 0) == DDI_SUCCESS &&
+	    *mapped == (LA_BOOT_MAGIC & ~0xffffffffULL));
+	VERIFY(ddi_poke64(NULL, (void *)mapped, LA_BOOT_MAGIC) == DDI_SUCCESS);
+#endif
 	if (*direct != LA_BOOT_MAGIC ||
 	    hat_getpfnum(kas.a_hat, (caddr_t)mapped + PAGEOFFSET) != page_pptonum(pp) ||
 	    !hat_page_checkshare(pp, 0) || hat_page_checkshare(pp, 1) ||
@@ -735,6 +746,11 @@ boot_hat_test(void)
 	VERIFY(kcopy((const void *)mapped, &copy, sizeof (copy)) == EFAULT &&
 	    curthread->t_lofault == lofault);
 	boot_access_fault_test((uintptr_t)mapped);
+#if defined(LA_GATE_MAIN_PROBE)
+	VERIFY(ddi_peek64(NULL, (void *)mapped, &peeked) == DDI_FAILURE);
+	VERIFY(ddi_poke64(NULL, (void *)mapped, LA_BOOT_MAGIC) == DDI_FAILURE);
+	boot_puts("Lumaris: kernel DDI peek and poke recovery passed\n");
+#endif
 	boot_puts("Lumaris: kernel copy recovers from mapping faults OK\n");
 	la_hat_pt_free(pa);
 	if (freemem != before_free || availrmem != before_avail ||

@@ -7,6 +7,7 @@
 #include <sys/debug.h>
 #include <sys/errno.h>
 #include <sys/hold_page.h>
+#include <sys/mem.h>
 #include <sys/memlist.h>
 #include <sys/panic.h>
 #include <sys/privregs.h>
@@ -20,6 +21,20 @@
 _Alignas(8) char panicbuf[PANICBUFSIZE];
 uint_t dump_plat_mincpu_default;
 char *platform_module_list[] = { NULL };
+
+int
+plat_mem_do_mmio(struct uio *uio, enum uio_rw rw)
+{
+	(void) uio;
+	(void) rw;
+	return (ENOTSUP);
+}
+
+pfn_t
+impl_obmem_pfnum(pfn_t pfn)
+{
+	return (pfn);
+}
 
 pgcnt_t
 num_phys_pages(void)

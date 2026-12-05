@@ -112,12 +112,14 @@ if $test_gate; then
 			sent=true
 		fi
 		if grep -Fq 'Lumaris: entering Gate main' "$log" &&
+		    grep -Fq 'Lumaris: kernel DDI peek and poke recovery passed' "$log" &&
 		    grep -Fq 'Lumaris: Gate loaded specfs, devfs, dev and procfs' "$log" &&
 		    grep -Eq 'loongvirt PCI .* pci1af4,(1001|1042): [1-9][0-9]* MMIO BARs' "$log" &&
 		    root_mounted &&
 		    grep -Fq 'Lumaris: Gate serial probe passed' "$log" &&
 		    grep -Fq 'Lumaris: Gate signal and syscall restart probe passed' "$log" &&
 		    grep -Fq 'Lumaris: Gate startup filesystems probe passed' "$log" &&
+		    grep -Fq 'Lumaris: Gate startup devices probe passed' "$log" &&
 		    { [[ $root_writable == 0 ]] || ! grep -Eq "${block_root_pattern}ufs([[:space:]]|$)" "$log" ||
 		        grep -Fq 'Lumaris: Gate writable UFS root probe passed' "$log"; } &&
 		    grep -Fq 'Lumaris: Gate crt1 and syscall probe passed' "$log" &&
@@ -133,6 +135,7 @@ if $test_gate; then
 		    grep -Fq 'Lumaris: Gate Doors RPC passed' "$log" &&
 		    grep -Fq 'Lumaris: Gate SI_ARCHITECTURE=loongarch64' "$log" &&
 		    grep -Fq 'Lumaris: Gate console session probe passed' "$log" &&
+		    grep -Fq 'Lumaris: Gate msglog delivered to console' "$log" &&
 		    grep -Fq 'Lumaris: Gate ELF interpreter probe passed (implicit, explicit and nonzero-base AT_PHDR)' "$log" &&
 		    grep -Fq 'Lumaris: Gate AT_EXECFD and mmapobj probe passed' "$log" &&
 		    grep -Fq 'Lumaris: Gate non-root exec credentials probe passed' "$log" &&

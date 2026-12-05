@@ -6,6 +6,7 @@
 #include <sys/cpuvar.h>
 #include <sys/ddi.h>
 #include <sys/ddi_impldefs.h>
+#include <sys/ddi_implfuncs.h>
 #include <sys/ddi_intr_impl.h>
 #include <sys/kmem.h>
 #include <sys/la_platform.h>
@@ -163,6 +164,58 @@ LA_DDI_ACCESS(16)
 LA_DDI_ACCESS(32)
 LA_DDI_ACCESS(64)
 #undef LA_DDI_ACCESS
+
+int
+peekpoke_mem(ddi_ctl_enum_t cmd, peekpoke_ctlops_t *args)
+{
+	on_trap_data_t trap;
+	const size_t size = args->size;
+	const boolean_t peek = cmd == DDI_CTLOPS_PEEK;
+	void *device = (void *)args->dev_addr;
+	void *host = (void *)args->host_addr;
+
+	if (!peek && cmd != DDI_CTLOPS_POKE)
+		return (DDI_FAILURE);
+	if (size != sizeof (uint8_t) && size != sizeof (uint16_t) &&
+	    size != sizeof (uint32_t) && size != sizeof (uint64_t))
+		return (DDI_FAILURE);
+	if (((args->dev_addr | args->host_addr) & (size - 1)) != 0)
+		return (DDI_FAILURE);
+	if (on_trap(&trap, OT_DATA_ACCESS) != 0) {
+		no_trap();
+		return (DDI_FAILURE);
+	}
+
+	switch (size) {
+	case sizeof (uint8_t):
+		if (peek)
+			*(uint8_t *)host = ddi_get8(NULL, device);
+		else
+			ddi_put8(NULL, device, *(const uint8_t *)host);
+		break;
+	case sizeof (uint16_t):
+		if (peek)
+			*(uint16_t *)host = ddi_get16(NULL, device);
+		else
+			ddi_put16(NULL, device, *(const uint16_t *)host);
+		break;
+	case sizeof (uint32_t):
+		if (peek)
+			*(uint32_t *)host = ddi_get32(NULL, device);
+		else
+			ddi_put32(NULL, device, *(const uint32_t *)host);
+		break;
+	case sizeof (uint64_t):
+		if (peek)
+			*(uint64_t *)host = ddi_get64(NULL, device);
+		else
+			ddi_put64(NULL, device, *(const uint64_t *)host);
+		break;
+	}
+
+	no_trap();
+	return (DDI_SUCCESS);
+}
 
 int
 i_ddi_map_fault(dev_info_t *dip, dev_info_t *rdip, struct hat *hat,

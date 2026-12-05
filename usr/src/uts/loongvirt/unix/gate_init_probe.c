@@ -13,6 +13,7 @@
 #include <sys/fcntl.h>
 #include <sys/fork.h>
 #include <sys/fs/namenode.h>
+#include <sys/kstat.h>
 #include <sys/la_syscall.h>
 #include <sys/lwp.h>
 #include <sys/mount.h>
@@ -221,6 +222,14 @@ check_startup_filesystems(void)
 		if (type[offset] != fs.f_basetype[offset])
 			return (0);
 	}
+	if (syscall(SYS_mount, "fd", "/dev/fd", MS_DATA | MS_NOMNTTAB,
+	    "fd", NULL, 0L, NULL, 0L) != 0)
+		return (0);
+	fd = open("/dev/fd/0", O_RDWR);
+	if (fd < 0 || __close(fd) != 0 ||
+	    syscall(SYS_umount2, "/dev/fd", 0L) != 0)
+		return (0);
+
 	fd = gate_call(SYS_open, (long)scratch, O_CREAT | O_EXCL | O_WRONLY,
 	    0600, 0);
 	if (fd < 0)
@@ -544,6 +553,62 @@ probe_alarm_entry(int sig, siginfo_t *info, void *ucontext)
 	_exit(5);
 }
 
+static int
+check_startup_devices(void)
+{
+	static const char message[] = "Lumaris: Gate msglog delivered to console\r\n";
+	unsigned char bytes[16];
+	long fd, result;
+
+	fd = gate_call(SYS_open, (long)"/dev/null", O_RDWR, 0, NULL);
+	if (fd < 0)
+		return (0);
+	result = __read(fd, bytes, sizeof (bytes));
+	if (result == 0 && __write(fd, "illumos", sizeof ("illumos") - 1) !=
+	    sizeof ("illumos") - 1)
+		result = -1;
+	(void) __close(fd);
+	if (result != 0)
+		return (0);
+
+	fd = gate_call(SYS_open, (long)"/dev/zero", O_RDONLY, 0, NULL);
+	if (fd < 0)
+		return (0);
+	for (size_t index = 0; index < sizeof (bytes); index++)
+		bytes[index] = 0xff;
+	result = __read(fd, bytes, sizeof (bytes));
+	(void) __close(fd);
+	if (result != sizeof (bytes))
+		return (0);
+	for (size_t index = 0; index < sizeof (bytes); index++) {
+		if (bytes[index] != 0)
+			return (0);
+	}
+
+	fd = gate_call(SYS_open, (long)"/dev/kstat", O_RDONLY, 0, NULL);
+	if (fd < 0)
+		return (0);
+	result = gate_call(SYS_ioctl, fd, KSTAT_IOC_CHAIN_ID, 0, NULL);
+	(void) __close(fd);
+	if (result <= 0)
+		return (0);
+
+	fd = gate_call(SYS_open, (long)"/dev/urandom", O_RDONLY, 0, NULL);
+	if (fd < 0)
+		return (0);
+	result = __read(fd, bytes, sizeof (bytes));
+	(void) __close(fd);
+	if (result != sizeof (bytes))
+		return (0);
+
+	fd = open("/dev/msglog", O_WRONLY | O_NOCTTY);
+	if (fd < 0)
+		return (0);
+	result = __write(fd, message, sizeof (message) - 1);
+	(void) __close(fd);
+	return (result == sizeof (message) - 1);
+}
+
 static void
 check_console(void)
 {
@@ -551,6 +616,7 @@ check_console(void)
 	static const char signal_pass[] = "Lumaris: Gate signal and syscall restart probe passed\r\n";
 	static const char fs_pass[] = "Lumaris: Gate startup filesystems probe passed\r\n";
 	static const char fs_fail[] = "Lumaris: Gate startup filesystems probe failed\r\n";
+	static const char dev_pass[] = "Lumaris: Gate startup devices probe passed\r\n";
 	static const char arch_pass[] = "Lumaris: Gate SI_ARCHITECTURE=loongarch64\r\n";
 	static const char architecture[] = "loongarch64";
 	static const char input[] = "illumos\n";
@@ -628,6 +694,10 @@ check_console(void)
 		goto stop;
 	}
 	(void) gate_call(SYS_write, fd, (long)fs_pass, sizeof (fs_pass) - 1, 0);
+	probe_stage = 20;
+	if (!check_startup_devices())
+		goto stop;
+	(void) __write(fd, dev_pass, sizeof (dev_pass) - 1);
 	probe_stage = 10;
 	if (!check_writable_root(fd))
 		goto stop;
