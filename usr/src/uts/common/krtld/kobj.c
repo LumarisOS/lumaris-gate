@@ -3269,6 +3269,7 @@ get_syms(struct module *mp, struct _buf *file)
 				goto out;
 			}
 			shp = (Shdr *)(mp->shdrs + shndx * mp->hdr.e_shentsize);
+#if defined(__loongarch64)
 			if (file->_raw_size != 0 && shndx != SHN_UNDEF &&
 			    (sp->st_value > shp->sh_size ||
 			    sp->st_size > shp->sh_size - sp->st_value))
@@ -3279,10 +3280,13 @@ get_syms(struct module *mp, struct _buf *file)
 			    *(char *)(shp->sh_addr + sp->st_value + sp->st_size - 1) !=
 			    '\0'))
 				goto out;
+#endif
 			if (!(mp->flags & KOBJ_EXEC))
 				sp->st_value += shp->sh_addr;
+#if defined(__loongarch64)
 		} else if (file->_raw_size != 0 && shndx != SHN_ABS) {
 			goto out;
+#endif
 		}
 
 		if (sp->st_name == 0 || shndx == SHN_UNDEF)
@@ -4615,7 +4619,9 @@ kobj_open_file(char *name)
 	}
 
 	file = kobj_zalloc(sizeof (struct _buf), KM_WAIT|KM_TMP);
+#if defined(__loongarch64)
 	file->_read = kobj_read_buffered;
+#endif
 	file->_fd = fd;
 	file->_name = kobj_alloc(strlen(name)+1, KM_WAIT|KM_TMP);
 	file->_cnt = file->_size = file->_off = 0;
@@ -4703,8 +4709,10 @@ kobj_read_file(struct _buf *file, char *buf, uint_t size, uint_t off)
 			return (-1);
 		return (size);
 	}
-#endif
 	return (file->_read(file, buf, size, off));
+#else
+	return (kobj_read_buffered(file, buf, size, off));
+#endif
 }
 
 static int

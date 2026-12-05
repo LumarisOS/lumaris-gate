@@ -140,8 +140,10 @@ struct kobj_mem {
 };
 
 struct _buf {
+#if defined(__loongarch64)
 	int		 (*_read)(struct _buf *, char *, uint_t, uint_t);
 	uint_t		 _raw_size;
+#endif
 	intptr_t	 _fd;
 	char		*_ptr;
 	char		*_base;
