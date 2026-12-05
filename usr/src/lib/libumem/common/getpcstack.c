@@ -44,9 +44,15 @@ extern void flush_windows(void);
  */
 #define	UMEM_FRAMESIZE	(sizeof (struct frame))
 
-#elif defined(__aarch64__)
+#elif defined(__aarch64__) || defined(__loongarch64)
 
 #define UMEM_FRAMESIZE (sizeof (struct frame))
+#endif
+
+#if defined(__loongarch64)
+#define	UMEM_FRAME_OFFSET	(STACK_BIAS - sizeof (struct frame))
+#else
+#define	UMEM_FRAME_OFFSET	STACK_BIAS
 #endif
 
 /*
@@ -126,7 +132,7 @@ getpcstack(uintptr_t *pcstack, int pcstack_limit, int check_signal)
 #endif
 
 	/* LINTED alignment */
-	fp = (struct frame *)((caddr_t)getfp() + STACK_BIAS);
+	fp = (struct frame *)((uintptr_t)getfp() + UMEM_FRAME_OFFSET);
 
 	minfp = fp;
 
@@ -136,8 +142,12 @@ getpcstack(uintptr_t *pcstack, int pcstack_limit, int check_signal)
 	while (depth < pcstack_limit) {
 		uintptr_t tmp;
 
+		if (fp->fr_savfp == 0)
+			break;
+
 		/* LINTED alignment */
-		nextfp = (struct frame *)((caddr_t)fp->fr_savfp + STACK_BIAS);
+		nextfp = (struct frame *)((uintptr_t)fp->fr_savfp +
+		    UMEM_FRAME_OFFSET);
 		tmp = (uintptr_t)nextfp;
 
 		/*
@@ -150,7 +160,7 @@ getpcstack(uintptr_t *pcstack, int pcstack_limit, int check_signal)
 			break;
 		else if (nextfp <= minfp || (tmp - base) >= size) {
 #ifndef UMEM_STANDALONE
-			if (tmp == (uintptr_t)NULL || !on_altstack)
+			if (!on_altstack)
 				break;
 			/*
 			 * If we're on an alternate signal stack, try jumping
