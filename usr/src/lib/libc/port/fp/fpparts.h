@@ -82,7 +82,7 @@ typedef  union {
 
 
 #elif defined(__i386) || defined(__amd64) || defined(__aarch64__) || \
-    defined(__loongarch64)
+    defined(__loongarch64) || defined(__riscv)
 /* byte order with low order bits at lowest address */
 
 /* double precision */

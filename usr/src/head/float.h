@@ -40,7 +40,8 @@
 extern "C" {
 #endif
 
-#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64)
+#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64) || \
+    defined(__riscv)
 
 extern int __flt_rounds(void);
 #define	FLT_ROUNDS	__flt_rounds()
@@ -91,7 +92,8 @@ extern int __flt_rounds;
 /* Introduced in ISO/IEC 9899:1999 standard */
 #if defined(__EXTENSIONS__) || defined(_STDC_C99) || \
 	(!defined(_STRICT_STDC) && !defined(__XOPEN_OR_POSIX))
-#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64)
+#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64) || \
+    defined(__riscv)
 #define	DECIMAL_DIG	36
 #elif defined(__i386) || defined(__amd64)
 #define	DECIMAL_DIG	21
@@ -126,7 +128,8 @@ extern int __flt_rounds;
 #define	LDBL_MAX	1.189731495357231765085759326628007016E+4932L
 #define	LDBL_MAX_10_EXP	(+4932)
 
-#elif defined(__aarch64__) || defined(__loongarch64)
+#elif defined(__aarch64__) || defined(__loongarch64) || \
+    defined(__riscv)
 
 /* Follows IEEE standards for 128-bit floating point */
 #define	LDBL_MANT_DIG	113

@@ -69,6 +69,8 @@ OBJECTS_LD128 += 	catrigl.o \
 	s_tanhl.o s_tanl.o s_truncl.o w_cabsl.o
 
 OBJECTS_aarch64 = $(OBJECTS_LD128)
+OBJECTS_loongarch64 = $(OBJECTS_LD128)
+OBJECTS_riscv64 = $(OBJECTS_LD128)
 
 OBJECTS += 	catrig.o catrigf.o \
 	s_ccosh.o s_ccoshf.o s_cexp.o s_cexpf.o \
@@ -91,6 +93,8 @@ SRCDIR =	../src
 LIBS =		$(DYNLIB) $(LINTLIB)
 CPPFLAGS += -I../include -I../$(MACH) -I$(SRCDIR) -I$(MSUN_BASE)/src
 CPPFLAGS_aarch64 += -I$(MSUN_BASE)/ld128
+CPPFLAGS_loongarch64 += -I$(MSUN_BASE)/ld128 -I../aarch64
+CPPFLAGS_riscv64 += -I$(MSUN_BASE)/ld128 -I../aarch64
 CPPFLAGS += $(CPPFLAGS_$(MACH))
 
 CPPFLAGS.first = -I$(MSUN_BASE)/src

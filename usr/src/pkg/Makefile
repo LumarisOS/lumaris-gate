@@ -157,6 +157,8 @@ i386_ARCH64= amd64
 # XXXARM: This is bogus as heck
 aarch64_ARCH32= aarch64
 aarch64_ARCH64= aarch64
+loongarch64_ARCH32= loongarch64
+loongarch64_ARCH64= loongarch64
 
 #
 # macros and transforms needed by pkgmogrify
@@ -186,8 +188,14 @@ $(ENABLE_JAVA)NO_JAVA=$(POUND_SIGN)	# Only deliver this if there's not java
 # Only deliver this file on platforms supporting 32/64bit multi-lib
 i386_MULTILIB_ONLY=
 aarch64_MULTILIB_ONLY=$(POUND_SIGN)
+loongarch64_MULTILIB_ONLY=$(POUND_SIGN)
 MULTILIB_ONLY=$($(PKGMACH)_MULTILIB_ONLY)
 $(MULTILIB_ONLY)NOT_MULTILIB=$(POUND_SIGN) # Or not
+
+aarch64_LIBM_LEGACY_ONLY=$(POUND_SIGN)
+loongarch64_LIBM_LEGACY_ONLY=$(POUND_SIGN)
+LIBM_LEGACY_ONLY=$($(PKGMACH)_LIBM_LEGACY_ONLY)
+$(LIBM_LEGACY_ONLY)LIBM_MSUN_ONLY=$(POUND_SIGN)
 
 # A negated $(CLOSED_ONLY), used for publishing selection
 NOT_CLOSED=
@@ -204,6 +212,8 @@ PKGMOG_DEFINES= \
 	NOT_CLOSED=$(NOT_CLOSED) \
 	MULTILIB_ONLY=$(MULTILIB_ONLY) \
 	NOT_MULTILIB=$(NOT_MULTILIB) \
+	LIBM_MSUN_ONLY=$(LIBM_MSUN_ONLY) \
+	LIBM_LEGACY_ONLY=$(LIBM_LEGACY_ONLY) \
 	ARCH=$(PKGMACH) \
 	ARCH32=$($(PKGMACH)_ARCH32) \
 	ARCH64=$($(PKGMACH)_ARCH64) \

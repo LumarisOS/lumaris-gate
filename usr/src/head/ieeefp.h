@@ -126,13 +126,18 @@ typedef	enum	fp_rnd {
 
 #endif
 
-#if defined(__loongarch64)
+#if defined(__loongarch64) || defined(__riscv)
 
 typedef enum fp_rnd {
 	FP_RN = 0,
 	FP_RZ = 1,
+#if defined(__riscv)
+	FP_RM = 2,
+	FP_RP = 3
+#else
 	FP_RP = 2,
 	FP_RM = 3
+#endif
 } fp_rnd;
 
 #endif
@@ -198,7 +203,7 @@ extern fp_rnd	fpgetround(void);	/* return current rounding mode */
 
 #endif
 
-#if defined(__loongarch64)
+#if defined(__loongarch64) || defined(__riscv)
 
 #define	FP_X_INV	0x10
 #define	FP_X_DZ		0x08

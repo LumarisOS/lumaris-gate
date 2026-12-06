@@ -40,7 +40,8 @@
 #include <floatingpoint.h>
 #include "libc.h"
 
-#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64)
+#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64) || \
+    defined(__riscv)
 
 int
 __flt_rounds(void)

@@ -589,9 +589,7 @@ extern "C" {
 #define	_SOFT_HOSTID
 #define	_DONT_USE_1275_GENERIC_NAMES
 
-#if defined(__loongarch64)
 #define	_TLS_VARIANT 1
-#endif
 
 /*
  * #error is strictly ansi-C, but works as well as anything for K&R systems.

@@ -43,6 +43,9 @@ $mapfile_version 2
 
 SYMBOL_VERSION ILLUMOS_0.1 {
 global:
+$if _loongarch
+	__fenv_dfl_env { ASSERT = { TYPE = OBJECT; SIZE = 200; }; };
+$endif
 	# XXXARM: These symbol aliases are exposed via headers, this is the
 	# set that libstdc++ needs it is likely there are others
 	__acosf;

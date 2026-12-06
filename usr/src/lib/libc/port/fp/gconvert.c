@@ -131,7 +131,8 @@ gconvert(double number, int ndigits, int trailing, char *buf)
 	decimal_record  dr;
 	fp_exception_field_type fef;
 
-#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64)
+#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64) || \
+    defined(__riscv)
 	dm.rd = _QgetRD();
 #elif defined(__i386) || defined(__amd64)
 	dm.rd = __xgetRD();
@@ -158,7 +159,8 @@ sgconvert(single *number, int ndigits, int trailing, char *buf)
 	decimal_record  dr;
 	fp_exception_field_type fef;
 
-#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64)
+#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64) || \
+    defined(__riscv)
 	dm.rd = _QgetRD();
 #elif defined(__i386) || defined(__amd64)
 	dm.rd = __xgetRD();
@@ -185,7 +187,8 @@ qgconvert(quadruple *number, int ndigits, int trailing, char *buf)
 	decimal_record  dr;
 	fp_exception_field_type fef;
 
-#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64)
+#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64) || \
+    defined(__riscv)
 	dm.rd = _QgetRD();
 #elif defined(__i386) || defined(__amd64)
 	dm.rd = __xgetRD();
@@ -200,7 +203,8 @@ qgconvert(quadruple *number, int ndigits, int trailing, char *buf)
 	else if (ndigits >= DECIMAL_STRING_LENGTH)
 		ndigits = DECIMAL_STRING_LENGTH - 1;
 	dm.ndigits = ndigits;
-#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64)
+#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64) || \
+    defined(__riscv)
 	quadruple_to_decimal(number, &dm, &dr, &fef);
 #elif defined(__i386) || defined(__amd64)
 	extended_to_decimal((extended *)number, &dm, &dr, &fef);

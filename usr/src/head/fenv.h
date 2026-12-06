@@ -59,6 +59,20 @@ extern "C" {
 #define	FE_DOWNWARD	2
 #define	FE_TOWARDZERO	3
 
+#elif defined(__loongarch64)
+
+#define	FE_TONEAREST	0
+#define	FE_TOWARDZERO	1
+#define	FE_UPWARD	2
+#define	FE_DOWNWARD	3
+
+#elif defined(__riscv)
+
+#define	FE_TONEAREST	0
+#define	FE_TOWARDZERO	1
+#define	FE_DOWNWARD	2
+#define	FE_UPWARD	3
+
 #else
 
 #error Unknown platform
@@ -109,6 +123,24 @@ extern int fesetprec(int);
 #define	FE_INEXACT	0x0010
 #define	FE_ALL_EXCEPT	(FE_DIVBYZERO | FE_INEXACT | FE_INVALID | \
 	FE_OVERFLOW | FE_UNDERFLOW)
+
+#elif defined(__loongarch64)
+
+#define	FE_INVALID	0x0010
+#define	FE_DIVBYZERO	0x0008
+#define	FE_OVERFLOW	0x0004
+#define	FE_UNDERFLOW	0x0002
+#define	FE_INEXACT	0x0001
+#define	FE_ALL_EXCEPT	0x001f
+
+#elif defined(__riscv)
+
+#define	FE_INVALID	0x10
+#define	FE_DIVBYZERO	0x08
+#define	FE_OVERFLOW	0x04
+#define	FE_UNDERFLOW	0x02
+#define	FE_INEXACT	0x01
+#define	FE_ALL_EXCEPT	0x1f
 
 #else
 

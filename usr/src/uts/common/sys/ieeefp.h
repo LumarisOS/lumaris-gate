@@ -161,6 +161,24 @@ enum fp_trap_enable_type {
 	fp_trap_invalid		= 4
 };
 
+#elif defined(__riscv) && __riscv_xlen == 64
+
+enum fp_direction_type {
+	fp_nearest	= 0,
+	fp_tozero	= 1,
+	fp_negative	= 2,
+	fp_positive	= 3
+};
+
+enum fp_exception_type {
+	fp_inexact	= 0,
+	fp_underflow	= 1,
+	fp_overflow	= 2,
+	fp_division	= 3,
+	fp_invalid	= 4
+};
+#define	N_IEEE_EXCEPTION 5
+
 #endif
 
 enum fp_class_type {		/* floating-point classes */

@@ -60,7 +60,8 @@ econvert(double arg, int ndigits, int *decpt, int *sign, char *buf)
 	fp_exception_field_type ef;
 	int		i;
 
-#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64)
+#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64) || \
+    defined(__riscv)
 	dm.rd = _QgetRD();
 #elif defined(__i386) || defined(__amd64)
 	dm.rd = __xgetRD();
@@ -105,7 +106,8 @@ seconvert(single *arg, int ndigits, int *decpt, int *sign, char *buf)
 	fp_exception_field_type ef;
 	int		i;
 
-#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64)
+#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64) || \
+    defined(__riscv)
 	dm.rd = _QgetRD();
 #elif defined(__i386) || defined(__amd64)
 	dm.rd = __xgetRD();
@@ -150,7 +152,8 @@ qeconvert(quadruple *arg, int ndigits, int *decpt, int *sign, char *buf)
 	fp_exception_field_type ef;
 	int		i;
 
-#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64)
+#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64) || \
+    defined(__riscv)
 	dm.rd = _QgetRD();
 #elif defined(__i386) || defined(__amd64)
 	dm.rd = __xgetRD();
@@ -163,7 +166,8 @@ qeconvert(quadruple *arg, int ndigits, int *decpt, int *sign, char *buf)
 	else if (ndigits >= DECIMAL_STRING_LENGTH)
 		ndigits = DECIMAL_STRING_LENGTH - 1;
 	dm.ndigits = ndigits;	/* Number of significant digits. */
-#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64)
+#if defined(__sparc) || defined(__aarch64__) || defined(__loongarch64) || \
+    defined(__riscv)
 	quadruple_to_decimal(arg, &dm, &dr, &ef);
 #elif defined(__i386) || defined(__amd64)
 	extended_to_decimal((extended *)arg, &dm, &dr, &ef);
