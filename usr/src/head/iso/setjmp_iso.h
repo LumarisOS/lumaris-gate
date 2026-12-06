@@ -76,6 +76,9 @@ extern "C" {
 #elif defined(__loongarch64)
 #define	_JBLEN		21	/* ra, sp, fp, s0-s8, fs0-fs7, signal link */
 #define	_SIGJBLEN	128
+#elif defined(__riscv) && __riscv_xlen == 64
+#define	_JBLEN		28
+#define	_SIGJBLEN	128
 #else
 #error "ISA not supported"
 #endif
@@ -86,7 +89,8 @@ namespace std {
 
 #if defined(__i386) || defined(__amd64) || \
 	defined(__sparc) || defined(__sparcv9) || \
-	defined(__aarch64__) || defined(__loongarch64)
+	defined(__aarch64__) || defined(__loongarch64) || \
+	(defined(__riscv) && __riscv_xlen == 64)
 #if defined(_LP64)
 typedef long	jmp_buf[_JBLEN];
 #else

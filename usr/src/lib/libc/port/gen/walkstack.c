@@ -158,13 +158,16 @@
 #elif defined(__aarch64__) || defined(__loongarch64)
 #define	FRAME_PTR_REGISTER REG_FP
 #define	PC_REGISTER REG_PC
+#elif defined(__riscv)
+#define	FRAME_PTR_REGISTER REG_S0
+#define	PC_REGISTER REG_PC
 #else
 #error Unknown Platform
 #endif
 
 #define	MAX_LINE 2048 /* arbitrary large value */
 
-#if !defined(__loongarch64)
+#if !defined(__loongarch64) && !defined(__riscv)
 static boolean_t
 check_for_sigframe(struct frame *fp, uintptr_t oldctx)
 {
@@ -191,7 +194,7 @@ check_for_sigframe(struct frame *fp, uintptr_t oldctx)
 static struct frame *
 context_frame(uintptr_t reg)
 {
-#if defined(__loongarch64)
+#if defined(__loongarch64) || defined(__riscv)
 	if (reg < sizeof (struct frame))
 		return (NULL);
 	reg -= sizeof (struct frame);
@@ -293,16 +296,40 @@ walkcontext(const ucontext_t *uptr, int (*operate_func)(uintptr_t, int, void *),
 			return (-1);
 		}
 
-		if (savefp == NULL)
-			break;
-
 		/*
 		 * note that the following checks to see if we've got a
 		 * special signal stack frame present; this allows us to
 		 * detect signals and pass that info to the user stack walker
 		 */
 
-#if defined(__loongarch64)
+#if defined(__riscv)
+		if (savepc == 0 && (uintptr_t)oldctx > (uintptr_t)(fp + 1) &&
+		    (uintptr_t)oldctx - (uintptr_t)(fp + 1) ==
+		    sizeof (riscv_sigframe_t)) {
+			riscv_sigframe_t frame;
+			ucontext_t context;
+
+			if (pread(fd, &frame, sizeof (frame), (off_t)(fp + 1)) !=
+			    sizeof (frame) || frame.rsf_retaddr != UINTPTR_MAX ||
+			    frame.rsf_signo <= 0 || frame.rsf_signo >= NSIG ||
+			    pread(fd, &context, sizeof (context), (off_t)oldctx) !=
+			    sizeof (context)) {
+				(void) close(fd);
+				return (-1);
+			}
+			sig = frame.rsf_signo;
+			savefp = context_frame(context.uc_mcontext.gregs[REG_S0]);
+			savepc = context.uc_mcontext.gregs[REG_PC];
+			oldctx = context.uc_link;
+		} else if (savefp == NULL || savepc == 0) {
+			break;
+		} else if ((uintptr_t)savefp <= (uintptr_t)fp) {
+			(void) close(fd);
+			return (-1);
+		}
+#elif defined(__loongarch64)
+		if (savefp == NULL)
+			break;
 		if (oldctx != NULL && (uintptr_t)oldctx > (uintptr_t)savefp &&
 		    (uintptr_t)oldctx - (uintptr_t)savefp == sizeof (la_sigframe_t)) {
 			la_sigframe_t frame;
@@ -325,6 +352,8 @@ walkcontext(const ucontext_t *uptr, int (*operate_func)(uintptr_t, int, void *),
 			return (-1);
 		}
 #else
+		if (savefp == NULL)
+			break;
 		if (oldctx != NULL &&
 		    check_for_sigframe(savefp, (uintptr_t)oldctx)) {
 			/*

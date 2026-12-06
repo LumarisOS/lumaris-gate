@@ -125,7 +125,8 @@
 #define	WAITERMASK64	0x00000000000000ffULL
 #define	SPINNERMASK64	0x0000000000ff0000ULL
 
-#elif defined(__x86) || defined(__aarch64__) || defined(__loongarch64)
+#elif defined(__x86) || defined(__aarch64__) || defined(__loongarch64) || \
+    defined(__riscv)
 
 /* lock.lock64.pad[x]	   7 6 5 4 */
 #define	LOCKMASK	0xff000000
@@ -265,7 +266,7 @@ typedef struct {	/* structure returned by fnstenv */
 typedef fpuenv_t fpuenv32_t;
 #endif
 
-#elif defined(__loongarch64)
+#elif defined(__loongarch64) || defined(__riscv)
 
 typedef struct {
 	uint32_t	fcsr;
@@ -762,12 +763,17 @@ typedef struct ulwp {
 	 * block immediately follows it.
 	 */
 #if _TLS_VARIANT == 1
-#if defined(__loongarch64)
+#if defined(__loongarch64) || defined(__riscv)
 	_Alignas(16)
 #endif
 	tcb_t		ul_tcb;
 #endif
 } ulwp_t;
+
+#if defined(__riscv)
+_Static_assert(__builtin_offsetof(ulwp_t, ul_tcb.tcb_ulwp) + sizeof (void *) ==
+    sizeof (ulwp_t), "RISC-V TCB back pointer must be at tp - 8");
+#endif
 
 #define	ul_cursig	ul_cp.s.cursig		/* deferred signal number */
 #define	ul_pleasestop	ul_cp.s.pleasestop	/* lwp requested to stop */
@@ -1084,7 +1090,7 @@ typedef struct uberdata {
 #define	callout_lock	_callout_lock.pad_lock
 #define	tdb_hash_lock	_tdb_hash_lock.pad_lock
 
-#if defined(__loongarch64)
+#if defined(__loongarch64) || defined(__riscv)
 _Alignas(64)
 #else
 #pragma align 64(__uberdata)

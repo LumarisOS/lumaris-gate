@@ -582,7 +582,7 @@ setcontext(const ucontext_t *ucp)
 #elif defined(__aarch64__)			\
 		/* Variant 1 TLS, thread pointer points to the TCB */
 		uc.uc_mcontext.gregs[REG_TP] = (greg_t)&self->ul_tcb;
-#elif defined(__loongarch64)
+#elif defined(__loongarch64) || defined(__riscv)
 		uc.uc_mcontext.gregs[REG_TP] = (greg_t)(self + 1);
 #else
 #error Unknown ISA

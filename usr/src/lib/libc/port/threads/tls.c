@@ -430,7 +430,8 @@ slow_tls_get_addr(TLS_index *tls_index)
 	return (base + tls_index->ti_tlsoffset);
 }
 
-#if defined(TLS_GET_ADDR_IS_WRITTEN_IN_ASSEMBLER) || defined(__loongarch64)
+#if defined(TLS_GET_ADDR_IS_WRITTEN_IN_ASSEMBLER) || defined(__loongarch64) || \
+    defined(__riscv)
 /*
  * For speed, we do not make reference to any static data in this function.
  * If necessary to do so, we do a tail call to slow_tls_get_addr().
@@ -443,6 +444,12 @@ __tls_get_addr(TLS_index *tls_index)
 	ulong_t moduleid;
 	caddr_t	base;
 
+#if defined(__riscv)
+	TLS_index index = *tls_index;
+
+	index.ti_tlsoffset += 0x800;
+	tls_index = &index;
+#endif
 	if ((moduleid = tls_index->ti_moduleid) < self->ul_ntlsent &&
 	    (base = tlsent[moduleid].tls_data) != NULL)
 		return (base + tls_index->ti_tlsoffset);

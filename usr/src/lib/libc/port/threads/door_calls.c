@@ -425,7 +425,7 @@ door_return(char *data_ptr, size_t data_size,
 	reserve = SA(512);
 #elif defined(__aarch64__)
 	reserve = SA(512);
-#elif defined(__loongarch64)
+#elif defined(__loongarch64) || defined(__riscv)
 	reserve = SA(32);
 #else
 #error need to define stack base reserve

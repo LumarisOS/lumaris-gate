@@ -3400,7 +3400,7 @@ $if !sparc32
 	_sbrk;
 $endif
 
-$if _x86 || _arm
+$if _x86 || _arm || _loongarch
 	_fpstart;
 	__fpstart;
 $endif
@@ -3916,7 +3916,7 @@ $endif
 	dbm_close_status;
 	dbm_do_nextkey;
 	dbm_setdefwrite;
-$if !aarch64			#XXXARM
+$if _x86 || _sparc
 	_D_cplx_div;
 	_D_cplx_div_ix;
 	_D_cplx_div_rx;
@@ -3936,7 +3936,7 @@ $endif
 	_errfp;
 	_errxfp;
 	exportfs;
-$if !aarch64			#XXXARM
+$if _x86 || _sparc
 	_F_cplx_div;
 	_F_cplx_div_ix;
 	_F_cplx_div_rx;
