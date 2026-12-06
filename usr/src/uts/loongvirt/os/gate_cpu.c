@@ -3,6 +3,7 @@
 #include <sys/cpuvar.h>
 #include <sys/disp.h>
 #include <sys/errno.h>
+#include <sys/la_mp.h>
 #include <sys/pghw.h>
 #include <sys/sysmacros.h>
 #include <sys/systm.h>
@@ -87,14 +88,12 @@ cpupm_plat_change_state(cpu_t *cpu, cpupm_state_t *state)
 int
 cpu_disable_intr(cpu_t *cpu)
 {
-	VERIFY(cpu->cpu_id == 0);
-	return (EBUSY);
+	return (cpu->cpu_id == 0 ? EBUSY : 0);
 }
 
 void
 cpu_enable_intr(cpu_t *cpu)
 {
-	VERIFY(cpu->cpu_id == 0);
 	cpu->cpu_flags |= CPU_ENABLE;
 }
 
@@ -114,20 +113,20 @@ mp_cpu_start(cpu_t *cpu)
 int
 mp_cpu_stop(cpu_t *cpu)
 {
-	VERIFY(cpu->cpu_id == 0);
+	(void) cpu;
 	return (EBUSY);
 }
 
 void
 mp_cpu_faulted_enter(cpu_t *cpu)
 {
-	VERIFY(cpu->cpu_id == 0);
+	(void) cpu;
 }
 
 void
 mp_cpu_faulted_exit(cpu_t *cpu)
 {
-	VERIFY(cpu->cpu_id == 0);
+	(void) cpu;
 }
 
 void
@@ -135,13 +134,14 @@ mach_cpu_pause(volatile char *safe)
 {
 	__atomic_store_n(safe, PAUSE_WAIT, __ATOMIC_RELEASE);
 	while (__atomic_load_n(safe, __ATOMIC_ACQUIRE) != PAUSE_IDLE)
-		;
+		la_mp_tlb_poll();
 }
 
 void
 poke_cpu(int cpuid)
 {
-	VERIFY(cpuid == CPU->cpu_id);
+	if (cpuid != CPU->cpu_id)
+		la_mp_poke(cpu[cpuid]);
 }
 
 void

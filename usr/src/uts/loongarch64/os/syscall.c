@@ -4,6 +4,7 @@
 #include <sys/disp.h>
 #include <sys/errno.h>
 #include <sys/la_cpu.h>
+#include <sys/la_mp.h>
 #include <sys/la_platform.h>
 #include <sys/la_syscall.h>
 #include <sys/lgrp.h>
@@ -392,6 +393,8 @@ la_user_trap(struct regs *regs)
 	if (code == 0) {
 		uint64_t pending = regs->r_estat & la_csr_read(LA_CSR_ECFG);
 
+		if ((pending & LA_ESTAT_IPI) != 0)
+			la_mp_tlb_poll();
 		if ((pending & LA_ESTAT_TIMER) != 0)
 			la_timer_intr();
 		if ((pending & LA_ESTAT_HWI0) != 0)
@@ -457,6 +460,7 @@ lwp_rtt(void)
 	VERIFY(lwp != NULL && (regs->r_prmd & LA_PRMD_PPLV_MASK) == LA_PRMD_USER);
 	lwp->lwp_state = LWP_SYS;
 	lwp->lwp_eosys = NORMALRETURN;
+	(void) la_csr_xchg(LA_CSR_CRMD, LA_CRMD_IE, LA_CRMD_IE);
 	la_userret();
 	la_user_enter(regs);
 }

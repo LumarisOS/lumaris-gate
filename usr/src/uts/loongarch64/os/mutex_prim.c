@@ -1,5 +1,6 @@
 #include <sys/cpu.h>
 #include <sys/cpuvar.h>
+#include <sys/la_mp.h>
 #include <sys/lockstat.h>
 #include <sys/mutex_impl.h>
 #include <sys/thread.h>
@@ -65,5 +66,5 @@ mutex_owner_running(mutex_impl_t *lock)
 void
 mutex_delay_default(void)
 {
-	SMT_PAUSE();
+	la_mp_tlb_poll();
 }

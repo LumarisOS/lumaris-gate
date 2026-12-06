@@ -6,6 +6,7 @@
 #include <sys/cyclic_impl.h>
 #include <sys/ddi_periodic.h>
 #include <sys/la_cpu.h>
+#include <sys/la_mp.h>
 #include <sys/la_platform.h>
 #include <sys/spl.h>
 #include <sys/systm.h>
@@ -98,11 +99,14 @@ kdi_siron(void)
 void
 siron_poke_cpu(cpuset_t targets)
 {
-	if (CPU_IN_SET(targets, CPU->cpu_id)) {
-		CPUSET_DEL(targets, CPU->cpu_id);
-		siron();
+	for (int id = 0; id < max_ncpus; id++) {
+		if (CPU_IN_SET(targets, id) && cpu[id] != NULL) {
+			if (cpu[id] == CPU)
+				siron();
+			else
+				la_mp_softint(cpu[id], 1);
+		}
 	}
-	VERIFY(CPUSET_ISNULL(targets));
 }
 
 static cyb_arg_t
@@ -184,16 +188,19 @@ static void
 la_cbe_xcall(cyb_arg_t arg, cpu_t *dest, cyc_func_t func, void *farg)
 {
 	(void) arg;
-	kpreempt_disable();
-	VERIFY(dest == CPU);
-	func(farg);
-	kpreempt_enable();
+	la_mp_xcall(dest, func, farg);
 }
 
 void
 cbe_init_pre(void)
 {
 	la_timer_disarm();
+}
+
+void
+la_cbe_init_cpu(void)
+{
+	la_softint_set_handler(la_cbe_softdispatch);
 }
 
 void
@@ -222,7 +229,7 @@ cbe_init(void)
 
 	VERIFY(CPU->cpu_intr_thread != NULL);
 	la_hres_init();
-	la_softint_set_handler(la_cbe_softdispatch);
+	la_cbe_init_cpu();
 	mutex_enter(&cpu_lock);
 	cyclic_init(&backend, la_timer_resolution());
 	(void) cyclic_add(&wall_handler, &wall_time);

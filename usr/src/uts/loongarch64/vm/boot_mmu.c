@@ -1,7 +1,7 @@
 #include <sys/la_cpu.h>
 #include <sys/la_mmu.h>
+#include <sys/la_mp.h>
 
-#define	LA_INVTLB_ASID_VA	5
 #define	LA_PT_SHIFT(level)	(LA_PAGE_SHIFT + (level) * LA_PT_INDEX_BITS)
 
 _Static_assert(LA_PT_ENTRIES * sizeof (uint64_t) == LA_PAGE_SIZE,
@@ -43,7 +43,7 @@ la_boot_pte(const la_boot_mmu_t *mmu, uintptr_t va, int create,
 }
 
 static void
-la_boot_prune(const la_boot_mmu_t *mmu, struct la_pt_path *path)
+la_boot_prune(const la_boot_mmu_t *mmu, struct la_pt_path *path, uintptr_t va)
 {
 	if (mmu->lbm_release == 0)
 		return;
@@ -57,16 +57,9 @@ la_boot_prune(const la_boot_mmu_t *mmu, struct la_pt_path *path)
 				return;
 		}
 		*parent = 0;
-		__asm__ volatile ("dbar 0" ::: "memory");
+		la_tlb_shootdown(mmu->lbm_asid, va);
 		mmu->lbm_release(pa);
 	}
-}
-
-static void
-la_boot_invalidate(uint64_t asid, uintptr_t va)
-{
-	__asm__ volatile ("dbar 0; invtlb %0, %1, %2; ibar 0" ::
-	    "i" (LA_INVTLB_ASID_VA), "r" (asid), "r" (va) : "memory");
 }
 
 void
@@ -124,11 +117,11 @@ la_mmu_set_leaf(const la_boot_mmu_t *mmu, uintptr_t va, uint64_t pa,
 	path.lpp_depth = 0;
 	pte = la_boot_pte(mmu, va, 1, &path);
 	if (pte == 0) {
-		la_boot_prune(mmu, &path);
+		la_boot_prune(mmu, &path, va);
 		return (-1);
 	}
 	*pte = pa | prot;
-	la_boot_invalidate(mmu->lbm_asid, va);
+	la_tlb_shootdown(mmu->lbm_asid, va);
 	return (0);
 }
 
@@ -175,7 +168,7 @@ la_boot_unmap(const la_boot_mmu_t *mmu, uintptr_t va)
 	if (pte == 0 || *pte == 0)
 		return (-1);
 	*pte = 0;
-	la_boot_invalidate(mmu->lbm_asid, va);
-	la_boot_prune(mmu, &path);
+	la_tlb_shootdown(mmu->lbm_asid, va);
+	la_boot_prune(mmu, &path, va);
 	return (0);
 }

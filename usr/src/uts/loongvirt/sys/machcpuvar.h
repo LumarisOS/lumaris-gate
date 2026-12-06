@@ -13,6 +13,12 @@ struct machcpu {
 	void (*mcpu_softint_handler)(int);
 	hrtime_t mcpu_intrstat[PIL_MAX + 1];
 	uint32_t mcpu_periodic_pending;
+	uint32_t mcpu_soft_pending;
+	uint64_t mcpu_tlb_request;
+	uint64_t mcpu_tlb_ack;
+	void (*mcpu_xcall_func)(void *);
+	void *mcpu_xcall_arg;
+	uint_t mcpu_xcall_state;
 };
 #endif
 

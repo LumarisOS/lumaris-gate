@@ -1,3 +1,4 @@
+#include <sys/la_mp.h>
 #include <sys/machlock.h>
 #include <sys/systm.h>
 
@@ -21,7 +22,7 @@ lock_set(lock_t *lock)
 {
 	while (!lock_try(lock)) {
 		while (__atomic_load_n(lock, __ATOMIC_RELAXED) != 0)
-			;
+			la_mp_tlb_poll();
 	}
 }
 
