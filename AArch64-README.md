@@ -30,6 +30,7 @@ On an x86 illumos build host, build the native tools and install the
 AArch64 headers first. The environment uses native GCC 10 and target GCC 14
 by default. Set `LUMARIS_CROSS` to the directory containing the Solaris
 AArch64 toolchain and `LUMARIS_SYSROOT` to the target userland sysroot.
+Set `LUMARIS_GCC_MAJOR=15` when using the GCC 15 cross toolchain.
 
 ```sh
 export LUMARIS_CROSS=/path/to/cross
@@ -46,6 +47,14 @@ For a kernel and loader build, the target toolchain needs the
 illumos link-editor built by `bldtools`. The target headers are installed into
 `proto/root_aarch64/usr/include` by `sgs`. The bootstrap uses GCC 14.3.0
 (`il-14_3_0-arm64`) and binutils 2.43.1 (`illumos-arm64-2-43-1`).
+
+When using the GCC `il-15_2_0` port, set `LUMARIS_GCC_MAJOR=15` before
+invoking `bldenv`. Keep the target sysroot separate from the OpenIndiana
+host headers and libraries. A bootstrap toolchain with GNU `as` can build
+the kernel, whose link steps use the Gate link-editor directly. For Gate
+userland components that link through the GCC driver, configure GCC with
+`--without-gnu-ld --with-ld=/path/to/onbld/bin/amd64/ld`. A generic GNU
+link-editor does not implement all Gate link options, such as `-Bdirect`.
 
 With the toolchain ready, build and install the kernel, modules and loader
 into the proto area.
@@ -99,6 +108,16 @@ usr/src/tools/scripts/run-aarch64-qemu /path/to/QEMU_EFI.fd lumaris.qcow2
 The QEMU configuration uses GICv3, FDT and virtio block. After logging
 in on the serial console, `uname -v` displays the build version and
 `uname -p` displays `aarch64`. Use `Ctrl-a x` to exit QEMU.
+
+The GCC 15 OpenIndiana kernel was also tested in QEMU with the Braich
+U-Boot firmware and an isolated Braich ZFS overlay. Install the matching
+`usr/kernel` modules as well as `kernel` and `platform`; the Braich debug
+modules for `pm`, `ptm` and `pts` are not interchangeable with the release
+kernel. The console rejected an incorrect password and accepted the
+test account's password, giving a non-root shell on `lumaris-aarch64`
+with two CPUs online. The user wrote and synced a file on ZFS, then logged
+in again after reboot and read back the original contents. This test uses
+the Braich userland, not a full Lumaris userland build.
 
 [port]: https://github.com/richlowe/illumos-gate/tree/757ea2b4d55583dd3c49e12c460e83d5222222bd
 [omnios-port]: https://github.com/omniosorg/illumos-omnios/tree/1cb2f7b7ff66871bb08266929bef0ede5e853314

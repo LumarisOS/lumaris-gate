@@ -16,15 +16,22 @@ secondary CPU wakeup and remote IPIs. Gate scheduling currently runs on CPU0.
 Install a LoongArch64 GCC cross compiler, GNU binutils with the
 `pei-loongarch64` objcopy target (tested with GNU binutils 2.46), `mtools`,
 `qemu-system-loongarch64`, and LoongArch64 EDK II firmware. The bootstrap
-and link probe prefer `loongarch64-unknown-solaris2.11-` when its GCC is installed;
-otherwise they use `loongarch64-linux-gnu-` for freestanding code generation
-only. `CROSS_COMPILE` selects a prefix explicitly, including a suitably
-equipped `loongarch64-unknown-elf-`. The EFI and kernel builds exclude
-standard include directories, remove Linux target macros, and link directly
+and link probe default to `loongarch64-unknown-solaris2.11-` and require
+its GCC to report `loongarch64-unknown-solaris2.11`. Set
+`CROSS_COMPILE` to select another installation of that toolchain. The EFI
+and kernel builds exclude standard include directories and link directly
 with `ld` without startup objects or target libraries. The image builder
 rejects `PT_INTERP` and `PT_DYNAMIC` in the EFI intermediate ELF and `unix`.
-The fallback does not build illumos user programs and is not a substitute
-for a validated `loongarch64-unknown-solaris2.11-gcc` toolchain.
+
+On OpenIndiana, use `CROSS_COMPILE` to select the GCC `il-15_2_0` Solaris
+cross compiler and the corresponding GNU binutils; `GMAKE` selects GNU make.
+Configure GNU binutils 2.46 with `--target=loongarch64-unknown-solaris2.11`
+for the kernel and its probes. This configuration provides LoongArch PE/COFF
+for the EFI conversion and a link-editor that supports shared ELF and PIE
+for the probes. The `loongarch64-unknown-elf` configuration does not support
+those links. Keep this set of binutils distinct from the Gate link-editor
+used for Solaris userland. The kernel uses `-mabi=lp64s`; do not substitute
+its objects or archives for the LP64D libraries in a userland sysroot.
 
 From the gate root, choose a build directory that does not yet exist:
 
@@ -53,7 +60,8 @@ make -C usr/src/uts/loongvirt/unix OUT="$out" gate-modules gate-main-link gate-i
 `gate-modules` writes LoongArch ELF `ET_REL` modules and driver configuration
 under `$out/kernel`. These include the Gate dispatcher class, VFS and
 pseudo filesystems, ELF execution module, STREAMS console drivers and
-VirtIO block stack, as well as the loadable `sys/doorfs` syscall module.
+VirtIO block stack, as well as the loadable `sys/doorfs` and `sys/pipe`
+syscall modules.
 Strong imports must be provided by the primary kernel
 or a built direct dependency. At boot, the runtime module loader reads
 the modules from the archive and then from the mounted root. The LoongArch
@@ -409,12 +417,10 @@ and `a0`/`a1` return results on success. The kernel and modules use LP64S.
 The PLV3 probes exercise LP64D and verify `execve`, the interpreter's initial
 stack and auxiliary vector, and floating-point context restoration.
 
-### Authenticated serial login (pending)
+### Dynamic userland smoke test
 
-The probes use Gate startup and syscall code, but their PID 1 and
-interpreter are test binaries, not `/sbin/init` and `ld.so.1` from a
-production userland build. The Doors test does not start SMF or authenticate
-a user.
+The dynamic smoke test uses Gate's libc and runtime linker and the GCC
+shared C++ runtime. Its PID 1 is a test binary, not the system `init`.
 
 Use a `loongarch64-unknown-solaris2.11-gcc` target toolchain and the Gate
 link-editor to build libc, CRT objects and the production runtime linker.
@@ -432,6 +438,9 @@ The architecture headers are installed by `usr/src/uts`'s `install_h`
 target for `MACH=loongarch64`.
 
 LP64D Object ABI v1 uses ELF `e_flags=0x43` and `/lib/ld.so.1` as `PT_INTERP`.
+Use the Solaris GCC target's default `-msimd=none` for userland and its
+runtime libraries: the kernel does not enable or preserve LSX/LASX state.
+Rebuild existing userland objects and runtimes that were built with SIMD.
 The build stages `libc.so.1` and `ld.so.1` in `/lib`, compatibility links
 in `/usr/lib`, and CRT objects in `/usr/lib`. It builds `libc_pic.a` for
 the runtime linker in the workspace without installing it. The optional
@@ -442,9 +451,37 @@ for the production build.
 The Gate link-editor has been tested with traditional GD, LD and IE TLS
 relocations, including partial linking. DTrace `-G` has been tested with
 ordinary calls, tail calls and is-enabled probes and emits a linkable DOF
-object. This tests link-time rewriting, not kernel USDT activation. The
-production runtime linker still needs guest tests for PLT binding and TLS;
-thread cancellation still needs runtime tests for unwinding and cleanup.
+object. This tests link-time rewriting, not kernel USDT activation.
+
+Use the hosted Solaris compiler and its matching sysroot to build the
+dynamic probe on OpenIndiana:
+
+```sh
+loongarch64-unknown-solaris2.11-g++ -std=c++17 -O1 -frounding-math \
+    -fno-builtin -o cxx-probe usr/src/tools/scripts/loongarch64-cxx-probe.cc
+```
+
+Install it as `/sbin/init` **only on a disposable test root** with the Gate
+kernel on the ESP and a VirtIO UFS root. Stage `/lib/ld.so.1`, `libc.so.1`,
+`libm.so.0`, `libgcc_s.so.1`, `libstdc++.so.6` and the matching `liblddbg`,
+`librtld`, `libld` and `libelf` dependencies. Rebuild and install the entire
+runtime-linker library set with the current Gate link-editor: replacing
+only `ld.so.1` leaves older libraries that can still branch to an ELF header
+instead of an external function's PLT entry.
+
+```sh
+QEMU_ROOT_DISK="$fixture/root.img" \
+    usr/src/tools/scripts/run-loongarch64-qemu --test-dynamic \
+    "$fixture/gate-esp.img" "$firmware/QEMU_EFI.fd" "$firmware/QEMU_VARS.fd"
+```
+
+The single-CPU QEMU smoke test checks dynamic PLT binding, `libm`/`fenv`
+including 128-bit `long double`, C++ exception unwinding, and a re-exec with
+`LD_DEBUG=files,detail` that emits diagnostics and exits successfully.
+It does not test authenticated login, Gate SMP, floating-point traps,
+all dynamic TLS models or thread cancellation.
+
+### Authenticated serial login (pending)
 
 On a writable root, boot the real `/sbin/init` with `/etc/inittab`,
 `svc.startd`, `svc.configd` and the `system/console-login` service, so the

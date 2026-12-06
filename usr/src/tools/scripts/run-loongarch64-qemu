@@ -5,17 +5,21 @@ set -euo pipefail
 test_boot=false
 test_archive=false
 test_gate=false
-if [[ ${1:-} == --test || ${1:-} == --test-archive || ${1:-} == --test-gate ]]; then
+test_dynamic=false
+if [[ ${1:-} == --test || ${1:-} == --test-archive || ${1:-} == --test-gate ||
+    ${1:-} == --test-dynamic ]]; then
 	test_boot=true
 	if [[ $1 == --test-archive ]]; then
 		test_archive=true
 	elif [[ $1 == --test-gate ]]; then
 		test_gate=true
+	elif [[ $1 == --test-dynamic ]]; then
+		test_dynamic=true
 	fi
 	shift
 fi
 if (( $# != 1 && $# != 3 )); then
-	printf 'Usage: %s [--test|--test-archive|--test-gate] esp.img [firmware-code.fd firmware-vars.fd]\n' "$0" >&2
+	printf 'Usage: %s [--test|--test-archive|--test-gate|--test-dynamic] esp.img [firmware-code.fd firmware-vars.fd]\n' "$0" >&2
 	exit 2
 fi
 
@@ -27,6 +31,10 @@ root_writable=${QEMU_ROOT_WRITABLE:-0}
 zfs_dataset=${QEMU_ROOT_ZFS_DATASET:-}
 if [[ -n $zfs_dataset && ( -z $root_disk || $root_writable != 1 ) ]]; then
 	printf 'QEMU_ROOT_ZFS_DATASET requires a writable QEMU_ROOT_DISK.\n' >&2
+	exit 2
+fi
+if $test_dynamic && [[ -z $root_disk || $root_writable != 0 ]]; then
+	printf '%s\n' '--test-dynamic requires QEMU_ROOT_DISK and uses a temporary writable snapshot.' >&2
 	exit 2
 fi
 case $root_writable in
@@ -79,7 +87,12 @@ qemu=("${QEMU:-qemu-system-loongarch64}" -machine virt,acpi=on -cpu la464
     -drive "if=none,id=esp,format=raw,readonly=on,file=${esp//,/,,}"
     -device virtio-blk-pci,drive=esp,bootindex=0)
 if [[ -n $root_disk ]]; then
-	qemu+=(-drive "if=none,id=rootdisk,format=raw,readonly=$root_readonly,file=${root_disk//,/,,}"
+	if $test_dynamic; then
+		root_access=snapshot=on
+	else
+		root_access=readonly=$root_readonly
+	fi
+	qemu+=(-drive "if=none,id=rootdisk,format=raw,$root_access,file=${root_disk//,/,,}"
 	    -device virtio-blk-pci,drive=rootdisk,disable-legacy=on,addr=2)
 fi
 
@@ -89,6 +102,32 @@ if ! $test_boot; then
 fi
 
 log=$scratch/serial.log
+if $test_dynamic; then
+	"${qemu[@]}" </dev/null >"$log" 2>&1 &
+	qemu_pid=$!
+	deadline=$((SECONDS + timeout))
+	while (( SECONDS < deadline )); do
+		if grep -Fq 'LOONGARCH64_LD_DEBUG_CHILD_OK' "$log"; then
+			cat "$log"
+			if grep -Fq 'file=/sbin/init;  analyzing' "$log" &&
+			    grep -Fq 'LOONGARCH64_LIBM_FENV_LD128_OK' "$log" &&
+			    grep -Fq 'LOONGARCH64_DYNAMIC_CXX_EXCEPTION_OK' "$log"; then
+				exit 0
+			fi
+			printf 'LoongArch64 probe did not produce the expected runtime and LD_DEBUG output.\n' >&2
+			exit 1
+		fi
+		if ! kill -0 "$qemu_pid" 2>/dev/null ||
+		    grep -Eq '^panic|^LOONGARCH64_.*(FAILED|WAIT_STATUS)' "$log"; then
+			break
+		fi
+		sleep 0.1
+	done
+	cat "$log"
+	printf 'LoongArch64 dynamic C++ or runtime linker diagnostic probe failed.\n' >&2
+	exit 1
+fi
+
 if $test_gate; then
 	block_root_pattern='^root on /pci@20000000/pci1af4,1042@2/blkdev@0,0:[^ ]+ fstype '
 	root_mounted() {

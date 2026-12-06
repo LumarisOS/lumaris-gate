@@ -10,7 +10,7 @@ fi
 runner=$(dirname -- "$0")/run-loongarch64-qemu
 image=$1
 shift
-cross=${CROSS_COMPILE:-loongarch64-linux-gnu-}
+cross=${CROSS_COMPILE:-loongarch64-unknown-solaris2.11-}
 kernel=::/platform/loongvirt/kernel/unix
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
