@@ -44,12 +44,12 @@ extern void flush_windows(void);
  */
 #define	UMEM_FRAMESIZE	(sizeof (struct frame))
 
-#elif defined(__aarch64__) || defined(__loongarch64)
+#elif defined(__aarch64__) || defined(__loongarch64) || defined(__riscv)
 
 #define UMEM_FRAMESIZE (sizeof (struct frame))
 #endif
 
-#if defined(__loongarch64)
+#if defined(__loongarch64) || defined(__riscv)
 #define	UMEM_FRAME_OFFSET	(STACK_BIAS - sizeof (struct frame))
 #else
 #define	UMEM_FRAME_OFFSET	STACK_BIAS
