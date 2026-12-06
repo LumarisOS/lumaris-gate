@@ -82,6 +82,15 @@ SYMBOL_SCOPE {
 		__tnf_probe_list_head;
 		tnf_changed_probe_list;
 		boot_cpu_compatible_list;
+		bfs_ops;
+		bkmem_alloc;
+		bkmem_free;
+		BRD_CLOSE;
+		BRD_OPEN;
+		BRD_READ;
+		kobj_boot_unmountroot;
+		kobj_init;
+		kobj_printf;
 	local:
 		*;
 };

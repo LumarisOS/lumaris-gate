@@ -1,0 +1,32 @@
+#!/bin/sh
+
+set -eu
+
+if [ "$#" -lt 5 ]; then
+	printf 'Usage: %s ld objcopy mapfile output object ...\n' "$0" >&2
+	exit 2
+fi
+
+ld=$1 objcopy=$2 mapfile=$3 output=$4
+shift 4
+
+work=$(mktemp -d "$output.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+
+/usr/xpg4/bin/awk '
+	$1 == "global:" { global = 1; next }
+	$1 == "local:" { global = 0; next }
+	global && $1 ~ /^[[:alnum:]_]+;$/ {
+		sub(/;$/, "", $1)
+		print $1
+	}
+' "$mapfile" > "$work/globals"
+if [ ! -s "$work/globals" ]; then
+	printf 'No exported symbols found in %s\n' "$mapfile" >&2
+	exit 1
+fi
+
+"$ld" -r -d -o "$work/unreduced.o" "$@"
+"$objcopy" --keep-global-symbols="$work/globals" "$work/unreduced.o" \
+    "$work/reduced.o"
+mv -f -- "$work/reduced.o" "$output"

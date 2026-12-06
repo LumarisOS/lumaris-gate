@@ -3,41 +3,109 @@
 set -euo pipefail
 
 if (( $# < 3 )); then
-	printf 'Usage: %s reference-gate reference-proto-directory build-directory [module ...]\n' "$0" >&2
+	printf 'Usage: %s reference-gate-or-archive reference-proto-directory build-directory [module ...]\n' "$0" >&2
 	exit 2
 fi
 
 src=$(cd -- "$(dirname -- "$0")/../.." && pwd -P)
-reference=$(cd -- "$1" && pwd -P)
+reference=$1
 proto=$(cd -- "$2" && pwd -P)
-build=$(realpath -m -- "$3")
+build=$3
 shift 3
 
 revision=3f7cd4cfd46338350ccedfc7356664508a61c688
 image=ghcr.io/n-hys/illumos-build@sha256:bf4da32d8241f88e97a9733528c0acebd4be9ef811d6cfe7a9bb6fe50c10fbe2
+host_os=$(uname -s)
 
-if [[ $(git -C "$reference" rev-parse HEAD) != "$revision" ]]; then
-	printf 'The reference gate must be at %s.\n' "$revision" >&2
+if [[ ! -d "$proto/usr/include" ]]; then
+	printf 'Build the reference RV64 prototype tree first.\n' >&2
 	exit 2
 fi
 
-if [[ ! -x "$reference/usr/src/cross/bin/riscv64-solaris2.11-gcc" ||
-    ! -x "$reference/usr/src/cross/bin/ctfmerge" ||
-    ! -d "$proto/usr/include" ]]; then
-	printf 'Build the reference cross tools and RV64 prototype tree first.\n' >&2
-	exit 2
+if [[ $host_os = SunOS && -f $reference ]]; then
+	archive=$reference
+	archive_sha256=4e65b08dd4d411f96555f17f30340ae735268fd81ac2f69c56f23d8efb099206
+	if [[ $(digest -a sha256 "$archive") != "$archive_sha256" ]]; then
+		printf 'The reference archive must match the pinned %s source archive.\n' "$revision" >&2
+		exit 2
+	fi
+else
+	reference=$(cd -- "$reference" && pwd -P)
+	if [[ $(git -C "$reference" rev-parse HEAD) != "$revision" ]]; then
+		printf 'The reference gate must be at %s.\n' "$revision" >&2
+		exit 2
+	fi
+fi
+
+if [[ $host_os = SunOS ]]; then
+	cross=${CROSS_COMPILE:-riscv64-unknown-solaris2.11-}
+	: "${RV64_HOST_TOOLS:?Set RV64_HOST_TOOLS to the native tool bin directory}"
+	host_tools=$(cd -- "$RV64_HOST_TOOLS" && pwd -P)
+	gmake=${GMAKE:-gmake}
+	dtrace=${DTRACE:-/usr/sbin/dtrace}
+	for tool in "${cross}gcc" "${cross}g++" "${cross}ld" "${cross}cpp" \
+	    "${cross}gcc-ar" "${cross}gcc-nm" "${cross}ar" "${cross}nm" \
+	    "${cross}objcopy" "${cross}strip" \
+	    "$host_tools/cw" "$host_tools/ctfconvert" "$host_tools/ctfmerge" \
+	    "$host_tools/genassym" "$host_tools/vtfontcvt" \
+	    "$dtrace" "$gmake" /usr/gnu/bin/echo; do
+		if ! command -v "$tool" >/dev/null; then
+			printf 'Required tool not found: %s\n' "$tool" >&2
+			exit 2
+		fi
+	done
+	if [[ $("${cross}gcc" -dumpmachine) != riscv64-unknown-solaris2.11 ]]; then
+		printf 'CROSS_COMPILE must select a riscv64-unknown-solaris2.11 compiler.\n' >&2
+		exit 2
+	fi
+	triple_gcc=$(command -v "${cross}gcc")
+	cross=$(cd -- "$(dirname -- "$triple_gcc")" && pwd -P)/$(basename -- "${triple_gcc%gcc}")
+	export PATH="${cross%/*}:$PATH"
+	if (( $# > 0 )); then
+		driver_ld=$("${cross}gcc" -print-prog-name=ld)
+		for linker in "${cross}ld" "$driver_ld"; do
+			if ! linker_help=$(LC_ALL=C "$linker" --help 2>&1) ||
+			    [[ $linker_help != *--force-add-needed* ]]; then
+				printf 'RV64 module links require a Solaris GNU ld with --force-add-needed; unsupported linker: %s\n' \
+				    "$linker" >&2
+				exit 2
+			fi
+		done
+	fi
+	lumaris_src=$src
+	jobs=${JOBS:-4}
+else
+	if [[ ! -x "$reference/usr/src/cross/bin/riscv64-solaris2.11-gcc" ||
+	    ! -x "$reference/usr/src/cross/bin/ctfmerge" ]]; then
+		printf 'Build the reference cross tools first.\n' >&2
+		exit 2
+	fi
+	reference_src=/reference/usr/src
+	lumaris_src=/lumaris
+	jobs=${JOBS:-$(nproc)}
+fi
+
+mkdir -- "$build"
+build=$(cd -- "$build" && pwd -P)
+if [[ -n ${archive:-} ]]; then
+	/usr/gnu/bin/tar -xzf "$archive" -C "$build"
+	reference=$build/illumos-gate-$revision
+fi
+if [[ $host_os = SunOS ]]; then
+	reference_src=$reference/usr/src
 fi
 
 for module; do
 	if [[ ! "$module" =~ ^[[:alnum:]_+-]+$ ||
-	    ( ! -f "$src/uts/riscv64/$module/Makefile" &&
+	    ( ! -f "$src/uts/riscv64pf/$module/Makefile" &&
+	      ! -f "$src/uts/riscv64pf/virt/$module/Makefile" &&
+	      ! -f "$src/uts/riscv64/$module/Makefile" &&
 	    ! -f "$reference/usr/src/uts/modules/$module/Makefile" ) ]]; then
 		printf 'Unknown kernel module %s.\n' "$module" >&2
 		exit 2
 	fi
 done
 
-mkdir -- "$build"
 mkdir -- "$build/src" "$build/contrib"
 
 objects=(--exclude='obj64*' --exclude='debug64*')
@@ -49,8 +117,10 @@ rsync -rt --include='*/' --include='*.c' --include='*.h' \
     --include='*.s' --include='*.S' --exclude='*' \
     "$src/uts/common/" "$build/uts/common/"
 if [[ -f "$build/uts/common/idmap/idmap_xdr.c" ]]; then
-	sed -i 's|^#include ".*/rpcsvc/idmap_prot.h"|#include <rpcsvc/idmap_prot.h>|' \
-	    "$build/uts/common/idmap/idmap_xdr.c"
+	idmap=$build/uts/common/idmap/idmap_xdr.c
+	sed 's|^#include ".*/rpcsvc/idmap_prot.h"|#include <rpcsvc/idmap_prot.h>|' \
+	    "$idmap" > "$idmap.tmp"
+	mv -- "$idmap.tmp" "$idmap"
 fi
 
 cat >> "$build/uts/common/Makefile.files" <<'MAKE'
@@ -82,38 +152,71 @@ $(OBJS_DIR)/%.o: $(SRC)/common/bitext/%.c
 	$(CTFCONVERT_O)
 MAKE
 
+if [[ $host_os = SunOS ]]; then
+	rules=$build/uts/common/Makefile.rules
+	sed 's|$(LD) $(ZLIB_OBJ_LDFLAGS) -o $@|$(RV64_SCOPE_LINK) $(UTSBASE)/common/zmod/mapfile $@|' \
+	    "$rules" > "$rules.tmp"
+	mv -- "$rules.tmp" "$rules"
+fi
+
 for path in "$reference"/usr/src/*; do
 	name=${path##*/}
 	case "$name" in
 	    common|contrib|uts) continue ;;
 	esac
-	ln -s -- "/reference/usr/src/$name" "$build/src/$name"
+	ln -s -- "$reference_src/$name" "$build/src/$name"
 	case "$name" in
 	    Makefile*) ln -s -- "src/$name" "$build/$name" ;;
 	esac
 done
-ln -s -- /lumaris/common "$build/common"
-ln -s -- /lumaris/contrib/libfdt "$build/contrib/libfdt"
-ln -s -- /lumaris/contrib/zlib "$build/contrib/zlib"
+ln -s -- "$lumaris_src/common" "$build/common"
+ln -s -- "$lumaris_src/contrib/libfdt" "$build/contrib/libfdt"
+ln -s -- "$lumaris_src/contrib/zlib" "$build/contrib/zlib"
 for directory in common contrib uts; do
 	ln -s -- "../$directory" "$build/src/$directory"
 done
 
-docker run --rm --user "$(id -u):$(id -g)" \
-    -v "$reference:/reference:ro" -v "$src:/lumaris:ro" \
-    -v "$src/common/fs/ufsops.c:/reference/usr/src/common/fs/ufsops.c:ro" \
-    -v "$src/contrib/zlib:/reference/usr/src/contrib/zlib:ro" \
-    -v "$build:/work" -v "$proto:/proto:ro" "$image" /bin/bash -ec '
-	args=(MACH=riscv64 CODEMGR_WS=/work SRC=/work/src ROOT=/proto
-	    CROSS_TOOLS=/reference/usr/src/cross RELEASE_BUILD= PATCHID=lumaris-rv64)
-	make -C /work/uts/riscv64/genunix -j "$1" "${args[@]}" all.obj64
-	make -C /work/uts/riscv64pf/unix -j "$1" "${args[@]}" all.obj64
-	jobs=$1
+build_kernel='
+	make=$1 jobs=$2 work=$3 root=$4 cross_tools=$5
+	shift 5
+	args=(MACH=riscv64 "CODEMGR_WS=$work" "SRC=$work/src" "ROOT=$root"
+	    "CROSS_TOOLS=$cross_tools" RELEASE_BUILD= PATCHID=lumaris-rv64)
+	while [[ $1 != -- ]]; do
+		args+=("$1")
+		shift
+	done
 	shift
+	"$make" -C "$work/uts/riscv64/genunix" -j "$jobs" "${args[@]}" all.obj64
+	"$make" -C "$work/uts/riscv64pf/unix" -j "$jobs" "${args[@]}" all.obj64
 	for module; do
-		directory=/work/uts/riscv64/$module
+		directory=$work/uts/riscv64pf/$module
 		if [[ ! -f "$directory/Makefile" ]]; then
-			directory=/work/uts/modules/$module
+			directory=$work/uts/riscv64pf/virt/$module
 		fi
-		make -C "$directory" -j "$jobs" "${args[@]}" all.obj64
-	done' build "${JOBS:-$(nproc)}" "$@"
+		if [[ ! -f "$directory/Makefile" ]]; then
+			directory=$work/uts/riscv64/$module
+		fi
+		if [[ ! -f "$directory/Makefile" ]]; then
+			directory=$work/uts/modules/$module
+		fi
+		"$make" -C "$directory" -j "$jobs" "${args[@]}" all.obj64
+	done'
+
+if [[ $host_os = SunOS ]]; then
+	"$BASH" -ec "$build_kernel" build "$gmake" "$jobs" "$build" "$proto" \
+	    "$host_tools/.." "TARGET_PREFIX=$cross" GCC_MAJOR_VER=15 GCC_MINOR_VER=2 \
+	    'ECHO=/usr/gnu/bin/echo -e' \
+	    STAND_MARCH=rv64ima_zicsr_zifencei \
+	    "RV64_SCOPE_LINK=/bin/sh $src/tools/scripts/link-riscv64-kernel-scope ${cross}ld ${cross}objcopy" \
+	    "CUSERFLAGS=-_gcc=-std=gnu99 -_gcc=-gdwarf-4" \
+	    "CTFCONVERT=$host_tools/ctfconvert" "CTFMERGE=$host_tools/ctfmerge" \
+	    "DTRACE=$dtrace -xldpath=${cross}ld -xcpppath=${cross}cpp -xlibdir=$proto/usr/lib/dtrace" \
+	    -- "$@"
+else
+	docker run --rm --user "$(id -u):$(id -g)" \
+	    -v "$reference:/reference:ro" -v "$src:/lumaris:ro" \
+	    -v "$src/common/fs/ufsops.c:/reference/usr/src/common/fs/ufsops.c:ro" \
+	    -v "$src/contrib/zlib:/reference/usr/src/contrib/zlib:ro" \
+	    -v "$build:/work" -v "$proto:/proto:ro" "$image" /bin/bash -ec \
+	    "$build_kernel" build make "$jobs" /work /proto /reference/usr/src/cross -- "$@"
+fi

@@ -165,8 +165,12 @@ symcheck:	$(UNIX_O) $(KRTLD_O) $(MODSTUBS_O) $(LIBS)
 	$(LD) -dy -b -o $(SYM_MOD) -M $(MAPFILE) \
 	$(UNIX_O) $(KRTLD_O) $(MODSTUBS_O) $(LIBOPTS) $(DTRACESTUBS)
 
-$(KRTLD_O):	$(KRTLD_OBJECTS)
+$(KRTLD_O):	$(KRTLD_OBJECTS) $(KRTLD_MAPFILE)
+ifneq ($(RV64_SCOPE_LINK),)
+	$(RV64_SCOPE_LINK) $(KRTLD_MAPFILE) $@ $(KRTLD_OBJECTS)
+else
 	$(LD) -r -d --version-script=$(KRTLD_MAPFILE) -o $@ $(KRTLD_OBJECTS)
+endif
 
 #
 #	CPU_OBJ now comprises of 2 object files which come from sun4 common

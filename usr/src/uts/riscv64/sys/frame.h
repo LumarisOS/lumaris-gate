@@ -36,6 +36,13 @@ struct frame {
 	greg_t	fr_savpc;
 };
 
+typedef struct riscv_sigframe {
+	long		rsf_signo;
+	uintptr_t	rsf_retaddr;
+	uintptr_t	rsf_siginfo;
+	long		rsf_pad;
+} riscv_sigframe_t;
+
 #ifdef	__cplusplus
 }
 #endif

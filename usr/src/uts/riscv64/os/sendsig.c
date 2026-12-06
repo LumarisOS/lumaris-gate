@@ -49,6 +49,7 @@
 #include <sys/vfs.h>
 #include <sys/vnode.h>
 #include <sys/file.h>
+#include <sys/frame.h>
 #include <sys/session.h>
 #include <sys/ucontext.h>
 #include <sys/dnlc.h>
@@ -97,13 +98,6 @@
  * are correct on the error return from on_fault().)
  */
 
-struct sigframe {
-	long	signo;
-	caddr_t retaddr;
-	siginfo_t *sip;
-	long	:64;
-};
-
 int
 sendsig(int sig, k_siginfo_t *sip, void (*hdlr)())
 {
@@ -126,9 +120,9 @@ sendsig(int sig, k_siginfo_t *sip, void (*hdlr)())
 	upc = rp->r_pc;
 
 	/* LINTED: logical expression always true: op "||" */
-	ASSERT((sizeof (struct sigframe) % STACK_ENTRY_ALIGN) == 0);
+	ASSERT((sizeof (riscv_sigframe_t) % STACK_ENTRY_ALIGN) == 0);
 
-	minstacksz = sizeof (struct sigframe) + SA(sizeof (*uc));
+	minstacksz = sizeof (riscv_sigframe_t) + SA(sizeof (*uc));
 	if (sip != NULL)
 		minstacksz += SA(sizeof (siginfo_t));
 	ASSERT((minstacksz & (STACK_ENTRY_ALIGN - 1ul)) == 0);
@@ -225,12 +219,9 @@ sendsig(int sig, k_siginfo_t *sip, void (*hdlr)())
 	}
 
 	/*
-	 * save the current context on the user stack directly after the
-	 * sigframe. Since sigframe is 8-byte-but-not-16-byte aligned,
-	 * and since sizeof (struct sigframe) is 24, this guarantees
-	 * 16-byte alignment for ucontext_t and its %xmm registers.
+	 * Save the current context directly after the aligned signal frame.
 	 */
-	uc = (ucontext_t *)(sp + sizeof (struct sigframe));
+	uc = (ucontext_t *)(sp + sizeof (riscv_sigframe_t));
 	tuc = kmem_alloc(sizeof (*tuc), KM_SLEEP);
 	savecontext(tuc, &lwp->lwp_sigoldmask);
 	copyout_noerr(tuc, uc, sizeof (*tuc));
@@ -250,14 +241,11 @@ sendsig(int sig, k_siginfo_t *sip, void (*hdlr)())
 	 * Set up signal handler return and stack linkage
 	 */
 	{
-		struct sigframe frame;
-
-		/*
-		 * ensure we never return "normally"
-		 */
-		frame.retaddr = (caddr_t)(uintptr_t)-1L;
-		frame.signo = sig;
-		frame.sip = sip_addr;
+		riscv_sigframe_t frame = {
+			.rsf_signo = sig,
+			.rsf_retaddr = UINTPTR_MAX,
+			.rsf_siginfo = (uintptr_t)sip_addr,
+		};
 		copyout_noerr(&frame, sp, sizeof (frame));
 	}
 

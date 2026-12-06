@@ -2,26 +2,120 @@
 
 set -euo pipefail
 
+build_standalone=false
+if [[ ${1:-} = --build-standalone ]]; then
+	build_standalone=true
+	shift
+fi
+
 if (( $# != 3 )); then
-	printf 'Usage: %s reference-gate reference-proto-directory build-directory\n' "$0" >&2
+	printf 'Usage: %s [--build-standalone] reference-gate-or-archive reference-proto-directory build-directory\n' "$0" >&2
 	exit 2
 fi
 
 src=$(cd -- "$(dirname -- "$0")/../.." && pwd -P)
-reference=$(cd -- "$1" && pwd -P)
+reference=$1
 proto=$(cd -- "$2" && pwd -P)
-build=$(realpath -m -- "$3")
+build=$3
 revision=3f7cd4cfd46338350ccedfc7356664508a61c688
 image=ghcr.io/n-hys/illumos-build@sha256:bf4da32d8241f88e97a9733528c0acebd4be9ef811d6cfe7a9bb6fe50c10fbe2
+host_os=$(uname -s)
+stand_lib=$proto/stand/lib
 
-if [[ $(git -C "$reference" rev-parse HEAD) != "$revision" ||
-    ! -x "$reference/usr/src/cross/bin/riscv64-solaris2.11-gcc" ||
-    ! -f "$proto/stand/lib/libzfs.a" ]]; then
-	printf 'Prepare the RV64 reference tools and standalone libraries at %s first.\n' "$revision" >&2
+if $build_standalone && [[ $host_os != SunOS || ! -f $reference ]]; then
+	printf '%s\n' '--build-standalone requires OpenIndiana and the pinned source archive.' >&2
+	exit 2
+fi
+
+if [[ $host_os = SunOS && -f $reference ]]; then
+	archive=$reference
+	archive_sha256=4e65b08dd4d411f96555f17f30340ae735268fd81ac2f69c56f23d8efb099206
+	if [[ $(digest -a sha256 "$archive") != "$archive_sha256" ]]; then
+		printf 'The reference archive must match the pinned %s source archive.\n' "$revision" >&2
+		exit 2
+	fi
+else
+	reference=$(cd -- "$reference" && pwd -P)
+	if [[ $(git -C "$reference" rev-parse HEAD) != "$revision" ]]; then
+		printf 'The reference gate must be at %s.\n' "$revision" >&2
+		exit 2
+	fi
+fi
+
+check_standalone() {
+	local library
+	for library in nfs xdr sock inet tcp fdt hsfs ufs zfs sa; do
+		if [[ ! -s "$stand_lib/lib$library.a" ]]; then
+			printf 'Missing standalone library: %s\n' "$stand_lib/lib$library.a" >&2
+			exit 2
+		fi
+	done
+}
+
+if ! $build_standalone; then
+	check_standalone
+fi
+
+if [[ $host_os = SunOS ]]; then
+	cross=${CROSS_COMPILE:-riscv64-unknown-solaris2.11-}
+	: "${RV64_HOST_TOOLS:?Set RV64_HOST_TOOLS to the native tool bin directory}"
+	host_tools=$(cd -- "$RV64_HOST_TOOLS" && pwd -P)
+	gmake=${GMAKE:-gmake}
+	for tool in "${cross}gcc" "${cross}objcopy" "$host_tools/cw" \
+	    "$host_tools/genassym" "$gmake"; do
+		if ! command -v "$tool" >/dev/null; then
+			printf 'Required tool not found: %s\n' "$tool" >&2
+			exit 2
+		fi
+	done
+	if [[ $("${cross}gcc" -dumpmachine) != riscv64-unknown-solaris2.11 ]]; then
+		printf 'CROSS_COMPILE must select a riscv64-unknown-solaris2.11 compiler.\n' >&2
+		exit 2
+	fi
+	triple_gcc=$(command -v "${cross}gcc")
+	cross=$(cd -- "$(dirname -- "$triple_gcc")" && pwd -P)/$(basename -- "${triple_gcc%gcc}")
+	export PATH="${cross%/*}:$host_tools:$PATH"
+	unset CC CXX CFLAGS CXXFLAGS
+	mkdir -- "$build"
+	build=$(cd -- "$build" && pwd -P)
+	if [[ -n ${archive:-} ]]; then
+		/usr/gnu/bin/tar -xzf "$archive" -C "$build"
+		reference=$build/illumos-gate-$revision
+	fi
+	ref_src=$reference/usr/src
+	args=(MACH=riscv64 "CODEMGR_WS=$reference" "ROOT=$proto"
+	    "CROSS_TOOLS=$host_tools/.." "TARGET_PREFIX=$cross" "DTC_BASE=$src/contrib"
+	    GCC_MAJOR_VER=15 GCC_MINOR_VER=2 RELEASE_BUILD= STAND_MARCH=rv64ima_zicsr_zifencei
+	    STAND_MABI=lp64 'CUSERFLAGS=-_gcc=-std=gnu99 -_gcc=-gdwarf-4')
+	if $build_standalone; then
+		stand_lib=$build/stand/lib
+		mkdir -p -- "$stand_lib"
+		patch -d "$reference" -p1 < "$src/tools/scripts/riscv64-standalone-ufs.patch"
+		"$gmake" -C "$ref_src/stand/lib" -j "${JOBS:-4}" "${args[@]}" \
+		    "ROOTLIBDIR=$stand_lib" install
+		check_standalone
+	fi
+
+	boot=$build/boot
+	mkdir -p -- "$boot/riscv64"
+	for input in common port Makefile.rules; do
+		ln -s -- "$ref_src/psm/stand/boot/$input" "$boot/$input"
+	done
+	rsync -rt "$src/psm/stand/boot/riscv64/" "$boot/riscv64/"
+	ln -s -- boot/riscv64/virt "$build/virt"
+	"$gmake" -C "$boot/riscv64/virt" -j "${JOBS:-4}" "${args[@]}" \
+	    "TOPDIR=$ref_src" "GENASSYM=$host_tools/genassym" "LIBSYS_DIR=$stand_lib" \
+	    "STAND_CPPFLAGS=-I$ref_src/lib/libfdisk/common" inetboot.bin
+	exit
+fi
+
+if [[ ! -x "$reference/usr/src/cross/bin/riscv64-solaris2.11-gcc" ]]; then
+	printf 'Build the RV64 reference cross tools first.\n' >&2
 	exit 2
 fi
 
 mkdir -- "$build"
+build=$(cd -- "$build" && pwd -P)
 rsync -rt "$src/psm/stand/boot/riscv64/" "$build/"
 docker run --rm --user "$(id -u):$(id -g)" \
     -v "$reference:/src:ro" -v "$build:/src/usr/src/psm/stand/boot/riscv64" \

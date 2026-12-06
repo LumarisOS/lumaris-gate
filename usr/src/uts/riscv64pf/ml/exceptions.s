@@ -233,7 +233,7 @@ _fasttrap:
 	slli	s1, s1, 49
 	srli	s1, s1, 49
 	li	t0, T_LASTFAST
-	bltu	s1, t0, 1f
+	bleu	s1, t0, 1f
 	li	s1, 0
 1:	la	t0, fasttrap_table
 	slli	s1, s1, 3

@@ -1844,7 +1844,7 @@ rootnex_verify_buffer(rootnex_dma_t *dma)
 	uint_t pcnt;
 	uint_t poff;
 	page_t *pp;
-	char b;
+	int8_t value;
 	int i;
 
 	/* Figure out how many pages this buffer occupies */
@@ -1889,8 +1889,8 @@ rootnex_verify_buffer(rootnex_dma_t *dma)
 		} else {
 			if (rootnex_get_as(&dma->dp_dma) == &kas) {
 				for (i = 0; i < pcnt; i++) {
-					if (ddi_peek8(NULL, vaddr, &b) ==
-					    DDI_FAILURE)
+					if (ddi_peek8(NULL, (int8_t *)vaddr,
+					    &value) == DDI_FAILURE)
 						return (DDI_FAILURE);
 					vaddr += MMU_PAGESIZE;
 				}

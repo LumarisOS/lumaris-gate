@@ -33,6 +33,7 @@
 #pragma once
 #include <sys/feature_tests.h>
 
+#ifndef _ASM
 #include <sys/types.h>
 #include <sys/regset.h>
 #if !defined(_XPG4_2) || defined(__EXTENSIONS__)
@@ -103,6 +104,7 @@ extern void ucontext_32ton(const ucontext32_t *src, ucontext_t *dest);
 #endif
 
 #endif	/* _SYSCALL32 */
+#endif	/* !_ASM */
 
 #if !defined(_XPG4_2) || defined(__EXTENSIONS__)
 #define	GETCONTEXT	0
@@ -132,7 +134,7 @@ extern void ucontext_32ton(const ucontext32_t *src, ucontext_t *dest);
 #define	UC_ALL		(UC_SIGMASK|UC_STACK|UC_MCONTEXT)
 #endif /* !defined(_XPG4_2) || defined(__EXTENSIONS__) */
 
-#ifdef _KERNEL
+#if defined(_KERNEL) && !defined(_ASM)
 void savecontext(ucontext_t *, const k_sigset_t *);
 void restorecontext(ucontext_t *);
 
@@ -141,6 +143,6 @@ extern void savecontext32(ucontext32_t *, const k_sigset_t *);
 #endif
 #endif
 
-#ifdef	__cplusplus
+#if defined(__cplusplus) && !defined(_ASM)
 }
 #endif

@@ -169,4 +169,5 @@ ALL_DEFS	 = $(DEBUG_DEFS) $(OPTION_DEFS)
 #
 GENUNIX_KMODS	+= genunix
 FS_KMODS	+= bootfs
+SYS_KMODS	+= doorfs
 
