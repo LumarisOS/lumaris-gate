@@ -98,24 +98,28 @@ sparc_SPARC_BLD=
 i386_SPARC_BLD=		$(POUND_SIGN)
 aarch64_SPARC_BLD=	$(POUND_SIGN)
 loongarch64_SPARC_BLD=	$(POUND_SIGN)
+riscv64_SPARC_BLD=	$(POUND_SIGN)
 SPARC_BLD=		$($(MACH)_SPARC_BLD)
 
 sparc_INTEL_BLD=	$(POUND_SIGN)
 i386_INTEL_BLD=
 aarch64_INTEL_BLD=	$(POUND_SIGN)
 loongarch64_INTEL_BLD=	$(POUND_SIGN)
+riscv64_INTEL_BLD=	$(POUND_SIGN)
 INTEL_BLD=		$($(MACH)_INTEL_BLD)
 
 sparc_AARCH64_BLD=	$(POUND_SIGN)
 i386_AARCH64_BLD=	$(POUND_SIGN)
 aarch64_AARCH64_BLD=
 loongarch64_AARCH64_BLD=	$(POUND_SIGN)
+riscv64_AARCH64_BLD=	$(POUND_SIGN)
 AARCH64_BLD=		$($(MACH)_AARCH64_BLD)
 
 sparc_LOONGARCH64_BLD=	$(POUND_SIGN)
 i386_LOONGARCH64_BLD=	$(POUND_SIGN)
 aarch64_LOONGARCH64_BLD=	$(POUND_SIGN)
 loongarch64_LOONGARCH64_BLD=
+riscv64_LOONGARCH64_BLD=	$(POUND_SIGN)
 LOONGARCH64_BLD=		$($(MACH)_LOONGARCH64_BLD)
 
 loongarch64_NOT_LOONGARCH64_BLD=	$(POUND_SIGN)
@@ -165,6 +169,9 @@ aarch64_GNUC_ROOT=	/usr/gcc/10
 loongarch64_GNUC_ROOT=	/opt/loongarch64-illumos
 LOONGARCH64_TRIPLE=	loongarch64-unknown-solaris2.11
 LOONGARCH64_GCC=	$(loongarch64_GNUC_ROOT)/bin/$(LOONGARCH64_TRIPLE)-gcc
+riscv64_GNUC_ROOT=	/opt/riscv64-illumos
+RISCV64_TRIPLE=		riscv64-unknown-solaris2.11
+RISCV64_GCC=		$(riscv64_GNUC_ROOT)/bin/$(RISCV64_TRIPLE)-gcc
 GNUC_ROOT=		$($(MACH)_GNUC_ROOT)
 GCCLIBDIR=		$(GNUC_ROOT)/lib
 GCCLIBDIR64=		$(GNUC_ROOT)/lib/$(MACH64)
@@ -370,6 +377,7 @@ sparc_MACH64=	sparcv9
 i386_MACH64=	amd64
 aarch64_MACH64=	aarch64
 loongarch64_MACH64=	loongarch64
+riscv64_MACH64=		riscv64
 MACH64=		$($(MACH)_MACH64)
 
 sparc_MACH32=	sparcv7
@@ -378,6 +386,7 @@ i386_MACH32=	i86
 # have MACH32 set to _something_ to avoid rule collisions when it is empty
 aarch64_MACH32=	aarch32
 loongarch64_MACH32=	loongarch32
+riscv64_MACH32=		riscv32
 MACH32=		$($(MACH)_MACH32)
 
 sparc_BUILD64=
@@ -390,6 +399,7 @@ sparc_BUILD32=
 i386_BUILD32=
 aarch64_BUILD32=	$(POUND_SIGN)
 loongarch64_BUILD32=	$(POUND_SIGN)
+riscv64_BUILD32=		$(POUND_SIGN)
 BUILD32=		$($(MACH)_BUILD32)
 
 #
@@ -419,8 +429,9 @@ CCNOAUTOINLINE= $(CCNOAUTOINLINE_FLAGS) $($(MACH)_CCNOCLONE)
 NATIVE_CCNOAUTOINLINE= $(CCNOAUTOINLINE_FLAGS) $($(NATIVE_MACH)_CCNOCLONE)
 sparc_CCNOCLONE= -_gcc=-fno-clone-functions
 i386_CCNOCLONE= -_gcc=-fno-clone-functions
-aarch64_CCNOCLONE= -_gcc=-fno-clone-functions
+aarch64_CCNOCLONE= -_gcc=-fno-ipa-cp-clone
 loongarch64_CCNOCLONE= -_gcc=-fno-ipa-cp-clone
+riscv64_CCNOCLONE= -_gcc=-fno-ipa-cp-clone
 
 # GCC may put functions in different named sub-sections of .text based on
 # their presumed calling frequency.  At least in the kernel, where we actually
@@ -575,6 +586,7 @@ aarch64_CFLAGS=	$(aarch64_XARCH) -_gcc=-mno-outline-atomics \
 	-_gcc=-mtls-dialect=trad
 loongarch64_CFLAGS=	-_gcc=-march=la64v1.0 -_gcc=-mabi=lp64d \
 	-_gcc=-mno-lsx -_gcc=-mno-lasx -_gcc=-mno-relax -_gcc=-mtls-dialect=trad
+riscv64_CFLAGS=		-_gcc=-march=rv64gc -_gcc=-mabi=lp64d -_gcc=-mno-relax
 
 $(MACH)_ASFLAGS=	$($(MACH)_CFLAGS)
 $(MACH64)_ASFLAGS=	$($(MACH64)_CFLAGS)
@@ -589,6 +601,7 @@ i386_COPTFLAG=		-O
 amd64_COPTFLAG=		-xO3
 aarch64_COPTFLAG=	-O
 loongarch64_COPTFLAG=	-O
+riscv64_COPTFLAG=	-O
 
 COPTFLAG= $($(MACH)_COPTFLAG)
 COPTFLAG64= $($(MACH64)_COPTFLAG)
@@ -619,6 +632,7 @@ CTF_FLAGS_sparcv9	= $(CTF_FLAGS_sparc)
 CTF_FLAGS_amd64		= $(CTF_FLAGS_i386) $(SAVEARGS)
 CTF_FLAGS_aarch64	= $(CCGDEBUG) $(CSTD) $(SAVEARGS)
 CTF_FLAGS_loongarch64	= $(CCGDEBUG) $(CSTD)
+CTF_FLAGS_riscv64	= $(CCGDEBUG) $(CSTD)
 
 CTF_FLAGS_32	=	$(CTF_FLAGS_$(MACH))
 CTF_FLAGS_64	=	$(CTF_FLAGS_$(MACH64))
@@ -747,6 +761,7 @@ i386_CCFLAGS=		$(i386_XARCH) $(CCERRWARN)
 amd64_CCFLAGS=		$(amd64_XARCH) $(CCERRWARN)
 aarch64_CCFLAGS=	$(aarch64_XARCH) -_gcc=-mno-outline-atomics $(CCERRWARN)
 loongarch64_CCFLAGS=	$(loongarch64_CFLAGS) $(CCERRWARN)
+riscv64_CCFLAGS=		$(riscv64_CFLAGS) $(CCERRWARN)
 
 sparc_CCOPTFLAG=	-O
 sparcv9_CCOPTFLAG=	-O
@@ -754,6 +769,7 @@ i386_CCOPTFLAG=		-O
 amd64_CCOPTFLAG=	-O
 aarch64_CCOPTFLAG=	-O -g1
 loongarch64_CCOPTFLAG=	-O -g1
+riscv64_CCOPTFLAG=	-O -g1
 
 CCOPTFLAG=	$($(MACH)_CCOPTFLAG)
 CCOPTFLAG64=	$($(MACH64)_CCOPTFLAG)
@@ -823,6 +839,7 @@ LD_TARGET64 =	-z target=$($(MACH)_LD_TARGET)
 i386_DTRACE_TARGET=	x86
 aarch64_DTRACE_TARGET=	aarch64
 loongarch64_DTRACE_TARGET=	loongarch64
+riscv64_DTRACE_TARGET=	riscv64
 DTRACE_TARGET=		-x target=$($(MACH)_DTRACE_TARGET) -32
 DTRACE_TARGET_64=	-x target=$($(MACH)_DTRACE_TARGET) -64
 
@@ -905,6 +922,8 @@ aarch64_PRIMARY_CC=	gcc10,$(aarch64_GNUC_ROOT)/bin/gcc,gnu
 aarch64_PRIMARY_CCC=	gcc10,$(aarch64_GNUC_ROOT)/bin/g++,gnu
 loongarch64_PRIMARY_CC=	gcc,$(LOONGARCH64_GCC),gnu
 loongarch64_PRIMARY_CCC=	gcc,$(loongarch64_GNUC_ROOT)/bin/$(LOONGARCH64_TRIPLE)-g++,gnu
+riscv64_PRIMARY_CC=	gcc,$(RISCV64_GCC),gnu
+riscv64_PRIMARY_CCC=	gcc,$(riscv64_GNUC_ROOT)/bin/$(RISCV64_TRIPLE)-g++,gnu
 
 CW_CC_COMPILERS=	$($(MACH)_PRIMARY_CC:%=--primary %) \
 			$($(MACH)_SHADOW_CCS:%=--shadow %)
@@ -1027,6 +1046,7 @@ i386_C_PICFLAGS =	-fpic
 amd64_C_PICFLAGS =	-fpic
 aarch64_C_PICFLAGS =	-fpic
 loongarch64_C_PICFLAGS =	-fpic
+riscv64_C_PICFLAGS =	-fpic
 C_PICFLAGS =		$($(MACH)_C_PICFLAGS)
 C_PICFLAGS64 =		$($(MACH64)_C_PICFLAGS)
 
@@ -1036,6 +1056,7 @@ i386_C_BIGPICFLAGS =	-fPIC
 amd64_C_BIGPICFLAGS =	-fPIC
 aarch64_C_BIGPICFLAGS =	-fPIC
 loongarch64_C_BIGPICFLAGS = -fPIC
+riscv64_C_BIGPICFLAGS =	-fPIC
 C_BIGPICFLAGS =		$($(MACH)_C_BIGPICFLAGS)
 C_BIGPICFLAGS64 =	$($(MACH64)_C_BIGPICFLAGS)
 
@@ -1047,6 +1068,7 @@ i386_CC_PICFLAGS =	-_gcc=-fpic
 amd64_CC_PICFLAGS =	-_gcc=-fpic
 aarch64_CC_PICFLAGS =	-_gcc=-fpic
 loongarch64_CC_PICFLAGS = -_gcc=-fpic
+riscv64_CC_PICFLAGS =	-_gcc=-fpic
 CC_PICFLAGS =		$($(MACH)_CC_PICFLAGS)
 CC_PICFLAGS64 =		$($(MACH64)_CC_PICFLAGS)
 
@@ -1168,6 +1190,7 @@ i386_HAVE_CLOSED_BINS=
 sparc_HAVE_CLOSED_BINS=
 aarch64_HAVE_CLOSED_BINS=$(POUND_SIGN)
 loongarch64_HAVE_CLOSED_BINS=$(POUND_SIGN)
+riscv64_HAVE_CLOSED_BINS=$(POUND_SIGN)
 HAVE_CLOSED_BINS=$($(MACH)_HAVE_CLOSED_BINS)
 
 # Allow suffix rules like the below for .S as well as .s

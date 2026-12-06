@@ -77,13 +77,12 @@ do
 	esac
 done
 
-genassym_temp=/tmp/genassym.$$
-
-if ! mkdir $genassym_temp; then
+if ! genassym_temp=$(mktemp -d "${TMPDIR:-/tmp}/genassym.XXXXXXXX"); then
 	echo "${progname}: unable to create temporary directory" >&2
 	exit 1
 fi
-trap "rm -rf $genassym_temp" 0 1 2 3 15
+trap 'rm -rf "$genassym_temp"' 0
+trap 'exit 1' 1 2 3 15
 
 $AWK '
 BEGIN {
@@ -195,21 +194,17 @@ END {
 		printf("return(0); }\n");
 	}
 }
-' ccode=$ccode fcode=$fcode > ${genassym_temp}/assym.c || exit 1
+' ccode=$ccode fcode=$fcode > "$genassym_temp/assym.c" || exit 1
 
 if [ $ccode = 1 ] ; then
-	"$@" ${genassym_temp}/assym.c -o ${genassym_temp}/genassym && \
-	    ${genassym_temp}/genassym
-elif [ $fcode = 1 ]; then
-	# Kill all of the "#" and "$" modifiers; locore.s already
-	# prepends the correct "constant" modifier.
-	"$@" -S ${genassym_temp}/assym.c -o ${genassym_temp}/genassym.out && \
-	    sed -e 's/\$//g' < ${genassym_temp}/genassym.out | \
-	    sed -n 's/.*XYZZY//gp'
+	"$@" "$genassym_temp/assym.c" -o "$genassym_temp/genassym" &&
+	    "$genassym_temp/genassym"
 else
-	# Kill all of the "#" and "$" modifiers; locore.s already
-	# prepends the correct "constant" modifier.
-	"$@" -S ${genassym_temp}/assym.c -o ${genassym_temp}/genassym.out && \
-	    sed -e 's/#//g' -e 's/\$//g' < ${genassym_temp}/genassym.out | \
-	    sed -n 's/.*XYZZY/#define/gp'
+	"$@" -S "$genassym_temp/assym.c" -o "$genassym_temp/assym.out" || exit 1
+	if [ $fcode = 1 ]; then
+		sed -n -e 's/\$//g' -e 's/.*XYZZY//gp' "$genassym_temp/assym.out"
+	else
+		sed -n -e 's/#//g' -e 's/\$//g' -e 's/.*XYZZY/#define/gp' \
+		    "$genassym_temp/assym.out"
+	fi
 fi

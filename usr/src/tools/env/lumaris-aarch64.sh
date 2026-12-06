@@ -18,9 +18,14 @@ if [[ $MACH = aarch64 ]]; then
 	: "${LUMARIS_CROSS:?Set LUMARIS_CROSS to the AArch64 illumos toolchain prefix}"
 	triple=aarch64-unknown-solaris2.11
 	tool_prefix="$LUMARIS_CROSS/bin/$triple"
+	if [[ ! -x $tool_prefix-gcc || $("$tool_prefix-gcc" -dumpmachine) != "$triple" ]]; then
+		printf 'Required GCC target: %s (%s-gcc)\n' "$triple" "$tool_prefix" >&2
+		return 1
+	fi
+	gcc_major=${LUMARIS_GCC_MAJOR:-14}
 	export aarch64_GNUC_ROOT="$LUMARIS_CROSS"
-	export aarch64_PRIMARY_CC="gcc14,$tool_prefix-gcc,gnu"
-	export aarch64_PRIMARY_CCC="gcc14,$tool_prefix-g++,gnu"
+	export aarch64_PRIMARY_CC="gcc$gcc_major,$tool_prefix-gcc,gnu"
+	export aarch64_PRIMARY_CCC="gcc$gcc_major,$tool_prefix-g++,gnu"
 	export aarch64_SHADOW_CCS=
 	export aarch64_SHADOW_CCCS=
 	export GLD="$tool_prefix-ld"

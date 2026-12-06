@@ -75,7 +75,7 @@ typeset -r USAGE=$'+
     unless the -F flag is specified in the nightly file.]
 [t?set up environment to use the tools in usr/src/tools (this is the
     default, use +t to use the tools from /opt/onbld)]
-[T?perform a build targeting the specified ISA (aarch64/i386/loongarch64)]:[<target>]
+[T?perform a build targeting the specified ISA (aarch64/i386/loongarch64/riscv64)]:[<target>]
 
 
 <env_file> [command]

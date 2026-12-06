@@ -39,6 +39,9 @@ export i386_SHADOW_CCS=
 export i386_SHADOW_CCCS=
 
 export loongarch64_GNUC_ROOT="$LUMARIS_CROSS"
+gcc_version=$("$tool_prefix-gcc" -dumpversion) || return 1
+export loongarch64_PRIMARY_CC="gcc${gcc_version%%.*},$tool_prefix-gcc,gnu"
+export loongarch64_PRIMARY_CCC="gcc${gcc_version%%.*},$tool_prefix-g++,gnu"
 export loongarch64_SHADOW_CCS=
 export loongarch64_SHADOW_CCCS=
 export OBJCOPY="$tool_prefix-objcopy"
