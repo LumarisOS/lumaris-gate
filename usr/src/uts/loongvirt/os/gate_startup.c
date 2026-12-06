@@ -12,6 +12,7 @@
 #include <sys/la_cpu.h>
 #include <sys/la_ddi.h>
 #include <sys/la_modstubs.h>
+#include <sys/la_mp_probe.h>
 #include <sys/la_platform.h>
 #include <sys/lgrp.h>
 #include <sys/mman.h>
@@ -96,7 +97,7 @@ la_gate_mlsetup(void)
 	lock_set(&t0.t_lock);
 	cp->cpu_dispatch_pri = t0.t_pri;
 	cp->cpu_flags |= CPU_READY | CPU_ENABLE;
-	boot_ncpus = boot_max_ncpus = max_ncpus = 1;
+	boot_ncpus = boot_max_ncpus = max_ncpus = MIN(la_mp_cpu_count(), NCPU);
 	init_mstate(&t0, LMS_SYSTEM);
 	init_cpu_mstate(cp, CMS_SYSTEM);
 	cpu_list_init(cp);
@@ -181,14 +182,6 @@ post_startup(void)
 	maxmem = freemem;
 	cpu_event_init_cpu(CPU);
 	pg_init();
-}
-
-void
-start_other_cpus(int cprboot)
-{
-	VERIFY(cprboot == 0 && CPU->cpu_id == 0 && ncpus == 1 && max_ncpus == 1);
-	VERIFY((CPU->cpu_flags & CPU_READY) != 0 && CPU->cpu_cyclic != NULL);
-	cpu_pause_init();
 }
 
 void

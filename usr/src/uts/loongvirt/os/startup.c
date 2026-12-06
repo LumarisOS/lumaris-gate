@@ -1,6 +1,7 @@
 #include <sys/la_boot.h>
 #include <sys/la_cpu.h>
 #include <sys/la_mmu.h>
+#include <sys/la_mp.h>
 #include <sys/la_platform.h>
 #include <sys/la_reloc.h>
 #include <sys/atomic.h>
@@ -510,19 +511,27 @@ la_early_trap(struct regs *regs)
 	if (ecode == 0) {
 		uint64_t pending = status & la_csr_read(LA_CSR_ECFG);
 
-		if ((pending & LA_ESTAT_TIMER) != 0) {
+		if ((pending & LA_ESTAT_IPI) != 0)
+			la_mp_tlb_poll();
+		if ((pending & LA_ESTAT_TIMER) != 0)
 			la_timer_intr();
-			return;
-		}
-		if ((pending & LA_ESTAT_HWI0) != 0) {
+		else if ((pending & LA_ESTAT_HWI0) != 0)
 			la_device_intr();
-			return;
-		}
-		if ((pending & LA_ESTAT_IPI) != 0) {
+		else if ((pending & LA_ESTAT_IPI) != 0)
 			la_softint_intr();
-			return;
+		else if ((regs->r_prmd & LA_PRMD_PIE) == 0)
+			goto unexpected;
+#if defined(LA_GATE_MAIN_PROBE)
+		if (la_gate_active && CPU->cpu_kprunrun != 0 &&
+		    (regs->r_prmd & LA_PRMD_PIE) != 0 && getpil() < DISP_LEVEL) {
+			(void) la_csr_xchg(LA_CSR_CRMD, LA_CRMD_IE, LA_CRMD_IE);
+			kpreempt(getpil());
+			(void) la_csr_xchg(LA_CSR_CRMD, 0, LA_CRMD_IE);
 		}
+#endif
+		return;
 	}
+unexpected:
 	boot_puts("Lumaris: unexpected trap status=");
 	boot_hex(status);
 	boot_puts(" pc=");
@@ -1304,8 +1313,11 @@ la_startup(const struct la_boot_info *info)
 	boot_hex(la_csr_read(LA_CSR_CPUID));
 	boot_puts("\n");
 	la_bootmem_init(info, 1ULL << (palen < LA_PA_BITS ? palen : LA_PA_BITS));
-#if !defined(LA_GATE_MAIN_PROBE)
 	la_boot_mp_discover(info);
+#if defined(LA_GATE_MAIN_PROBE)
+	extern uint64_t la_mp_entry_pa;
+	extern void la_mp_entry(void);
+	la_mp_entry_pa = la_direct_pa(la_mp_entry);
 #endif
 	boot_puts("Lumaris: UEFI phys_avail spans=");
 	boot_hex(memlist_count(la_phys_avail));

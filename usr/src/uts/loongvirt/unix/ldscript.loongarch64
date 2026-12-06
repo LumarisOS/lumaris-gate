@@ -25,6 +25,8 @@ SECTIONS
 	.rodata ALIGN(LA_PAGE_SIZE) : AT(ADDR(.rodata) - LA_KERNEL_BASE)
 	    { *(.rodata .rodata.*) } :rodata
 	__rodata_start = ADDR(.rodata);
+	.got ALIGN(8) (READONLY) : AT(ADDR(.got) - LA_KERNEL_BASE)
+	    { *(.got) } :rodata
 	__rodata_end = ALIGN(LA_PAGE_SIZE);
 	.data ALIGN(LA_PAGE_SIZE) : AT(ADDR(.data) - LA_KERNEL_BASE)
 	    { *(.data .data.* .sdata .sdata.*) } :data
@@ -32,7 +34,7 @@ SECTIONS
 	.bss : AT(ADDR(.bss) - LA_KERNEL_BASE)
 	    { *(.bss .bss.* .sbss .sbss.* COMMON) } :data
 	__data_end = ALIGN(LA_PAGE_SIZE);
-	.unexpected : { *(.got .got.* .dynamic .rela.* .interp) } :data
+	.unexpected : { *(.got.* .plt .plt.* .dynamic .rela.* .interp) } :data
 	ASSERT(SIZEOF(.unexpected) == 0, "bootstrap cannot have runtime relocations")
 	ASSERT(__data_end - LA_KERNEL_BASE <= LA_BOOT_MAX_IMAGE, "kernel exceeds loader limit")
 	/DISCARD/ : { *(.note* .comment .eh_frame*) }

@@ -121,13 +121,14 @@ GENUNIX_RUNTIME_OBJECTS := $(addprefix $(OUT)/,$(addsuffix .o, \
 GENUNIX_RUNTIME := $(OUT)/libgenunix-runtime-probe.a
 GENUNIX_BZIP2_OBJECTS := $(addprefix $(OUT)/bz2,$(addsuffix .o,blocksort compress decompress randtable bzlib crctable huffman))
 MODULE_EXPORTS := mod_install mod_remove mod_info mod_miscops
-BOOTSTRAP_ONLY_OBJECTS := $(addprefix $(OUT)/,early_callout.o early_mutex.o mp_probe.o mp_probe_entry.o)
+MP_DISCOVERY_OBJECTS := $(addprefix $(OUT)/,mp_probe.o mp_probe_entry.o)
+BOOTSTRAP_ONLY_OBJECTS := $(addprefix $(OUT)/,early_callout.o early_mutex.o) $(MP_DISCOVERY_OBJECTS)
 BOOT_CLOCK_OBJECTS := $(OUT)/timers.o
 UNIX_INPUTS := $(OBJECTS) $(BOOTSTRAP_ONLY_OBJECTS) $(GENUNIX_BOOTSTRAP) \
 	$(BOOT_CLOCK_OBJECTS) $(OUT)/dtracestubs.o
 GATE_MAIN_VARIANTS := $(addprefix $(OUT)/,startup-main.o early_vm-main.o mlsetup-main.o)
 GATE_MAIN_OBJECTS := $(filter-out $(OUT)/startup.o $(OUT)/early_vm.o $(OUT)/mlsetup.o,$(OBJECTS)) \
-	$(GATE_MAIN_VARIANTS) $(addprefix $(OUT)/,gate_startup.o gate_intr.o cbe.o ddi_impl.o la_dma.o \
+	$(GATE_MAIN_VARIANTS) $(MP_DISCOVERY_OBJECTS) $(addprefix $(OUT)/,gate_startup.o mp_startup.o mp_entry.o gate_intr.o cbe.o ddi_impl.o la_dma.o \
 	lgrpplat.o gate_cpu.o gate_machdep.o kobj_kdi.o lwp_machdep.o fpu.o modstubs.o syscall.o \
 	font.o font_8x16.o)
 GATE_MAIN_INPUTS := $(GATE_MAIN_OBJECTS) $(addprefix $(OUT)/,deflate.o trees.o) \
@@ -480,6 +481,7 @@ $(addprefix $(OUT)/,$(addsuffix .o,$(GENUNIX_RUNTIME_OS) ksyms_snapshot proc)): 
 
 $(OUT)/clock_tick.o $(OUT)/cpu.o $(OUT)/cpu_intr.o $(OUT)/cpu_pm.o \
 $(OUT)/rctl_proc.o $(OUT)/softint.o $(OUT)/vm_pageout.o: CPPFLAGS += -D_MACHDEP
+$(OUT)/clock_tick.o: private ARCHFLAGS += -mno-direct-extern-access
 $(OUT)/clock.o $(OUT)/sysent.o $(OUT)/timer.o $(OUT)/timers.o: CPPFLAGS += -U__EXTENSIONS__
 $(OUT)/vers.o: CPPFLAGS += '-DUTS_RELEASE="$(RELEASE)"' '-DUTS_VERSION="$(VERSION)"' '-DUTS_PLATFORM="loongvirt"'
 

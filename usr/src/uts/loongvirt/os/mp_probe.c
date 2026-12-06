@@ -130,6 +130,37 @@ la_boot_mp_discover(const struct la_boot_info *info)
 		la_boot_fail("boot CPU missing from ACPI MADT");
 }
 
+unsigned int
+la_mp_cpu_count(void)
+{
+	return (num_cores == 0 ? 1 : num_cores);
+}
+
+unsigned int
+la_mp_core_id(unsigned int id)
+{
+	if (id == 0)
+		return (boot_core);
+	for (unsigned int core = 0; core <= LA_CPUID_MASK; core++) {
+		if (cores[core] && core != boot_core && --id == 0)
+			return (core);
+	}
+	la_boot_fail("logical CPU missing from ACPI MADT");
+}
+
+void
+la_mp_wake(unsigned int core, uint64_t entry_pa)
+{
+	uint32_t route = (core << LA_IOCSR_SEND_CPU_SHIFT) | LA_IOCSR_SEND_WAIT;
+
+	__asm__ volatile ("dbar 0" ::: "memory");
+	la_iocsr_write64(LA_IOCSR_MAIL_SEND, route | LA_IOCSR_MAIL_UPPER |
+	    (entry_pa & 0xffffffff00000000ULL));
+	la_iocsr_write64(LA_IOCSR_MAIL_SEND, route |
+	    (entry_pa << LA_IOCSR_MAIL_DATA_SHIFT));
+	la_iocsr_write32(LA_IOCSR_IPI_SEND, route | LA_MP_WAKE_VECTOR);
+}
+
 static void
 la_mp_wait(unsigned int core, uint32_t state)
 {
@@ -151,16 +182,9 @@ la_boot_mp_probe(void)
 		return;
 
 	for (unsigned int core = 0; core <= LA_CPUID_MASK; core++) {
-		uint32_t route = (core << LA_IOCSR_SEND_CPU_SHIFT) | LA_IOCSR_SEND_WAIT;
-
 		if (!cores[core] || core == boot_core)
 			continue;
-		la_iocsr_write64(LA_IOCSR_MAIL_SEND, route | LA_IOCSR_MAIL_UPPER |
-		    (probe_entry_pa & 0xffffffff00000000ULL));
-		la_iocsr_write64(LA_IOCSR_MAIL_SEND, route |
-		    (probe_entry_pa << LA_IOCSR_MAIL_DATA_SHIFT));
-		__asm__ volatile ("dbar 0" ::: "memory");
-		la_iocsr_write32(LA_IOCSR_IPI_SEND, route | LA_MP_WAKE_VECTOR);
+		la_mp_wake(core, probe_entry_pa);
 		la_mp_wait(core, LA_MP_READY);
 	}
 	for (unsigned int core = 0; core <= LA_CPUID_MASK; core++) {
