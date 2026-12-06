@@ -5,9 +5,9 @@
 #include <sys/la_cpu.h>
 #include <sys/la_mmu.h>
 #include <sys/la_platform.h>
-#include <sys/machlock.h>
 #include <sys/machsystm.h>
 #include <sys/mman.h>
+#include <sys/mutex.h>
 #include <sys/proc.h>
 #include <sys/random.h>
 #include <sys/secflags.h>
@@ -25,7 +25,7 @@ int klustsize = PAGESIZE * 16;
 
 extern ulong_t get_freemem(void);
 
-static lock_t la_page_list_lock;
+static kmutex_t la_page_list_lock;
 static page_t *la_free_pages;
 static page_t *la_cache_pages;
 static pgcnt_t la_managed_pages;
@@ -353,12 +353,12 @@ page_list_add(page_t *pp, int flags)
 
 	(void) page_get_pagecnt(pp->p_szc);
 	if (!boot)
-		lock_set(&la_page_list_lock);
+		mutex_enter(&la_page_list_lock);
 	page_add_common(list, pp);
 	if (flags & PG_LIST_TAIL)
 		*list = pp->p_next;
 	if (!boot)
-		lock_clear(&la_page_list_lock);
+		mutex_exit(&la_page_list_lock);
 }
 
 void
@@ -373,9 +373,9 @@ page_list_sub(page_t *pp, int flags)
 	page_t **list = (flags & PG_FREE_LIST) ? &la_free_pages : &la_cache_pages;
 
 	(void) page_get_pagecnt(pp->p_szc);
-	lock_set(&la_page_list_lock);
+	mutex_enter(&la_page_list_lock);
 	page_sub_common(list, pp);
-	lock_clear(&la_page_list_lock);
+	mutex_exit(&la_page_list_lock);
 }
 
 static page_t *
@@ -386,19 +386,19 @@ la_page_list_take(page_t **list, uint_t flags)
 
 	if (flags & PG_NORELOC)
 		return (NULL);
-	lock_set(&la_page_list_lock);
+	mutex_enter(&la_page_list_lock);
 	if ((head = *list) != NULL) {
 		pp = head;
 		do {
 			if (page_trylock(pp, SE_EXCL)) {
 				page_sub_common(list, pp);
-				lock_clear(&la_page_list_lock);
+				mutex_exit(&la_page_list_lock);
 				return (pp);
 			}
 			pp = pp->p_next;
 		} while (pp != head);
 	}
-	lock_clear(&la_page_list_lock);
+	mutex_exit(&la_page_list_lock);
 	return (NULL);
 }
 

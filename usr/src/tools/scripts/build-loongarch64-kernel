@@ -11,14 +11,9 @@ fi
 src=$(cd -- "$(dirname -- "$0")/../.." && pwd -P)
 out=$1
 archive=${2:-}
-cross=${CROSS_COMPILE:-}
-if [[ -z $cross ]]; then
-	if command -v loongarch64-unknown-solaris2.11-gcc >/dev/null; then
-		cross=loongarch64-unknown-solaris2.11-
-	else
-		cross=loongarch64-linux-gnu-
-	fi
-fi
+target=loongarch64-unknown-solaris2.11
+cross=${CROSS_COMPILE:-$target-}
+make=${GMAKE:-gmake}
 efi=$src/boot/efi
 loader=$efi/loader/arch/loongarch64
 uts=$src/uts
@@ -30,7 +25,13 @@ if [[ -n $archive && ( ! -f $archive || ! -r $archive || ! -s $archive ) ]]; the
 	exit 2
 fi
 
-for tool in "${cross}gcc" "${cross}ld" "${cross}ar" "${cross}nm" "${cross}objcopy" "${cross}readelf" make truncate mformat mmd mcopy; do
+if ! command -v "${cross}gcc" >/dev/null ||
+    [[ $("${cross}gcc" -dumpmachine) != "$target" ]]; then
+	printf 'CROSS_COMPILE must select a %s compiler (tried %sgcc).\n' "$target" "$cross" >&2
+	exit 2
+fi
+
+for tool in "${cross}gcc" "${cross}ld" "${cross}ar" "${cross}nm" "${cross}objcopy" "${cross}readelf" "$make" truncate mformat mmd mcopy; do
 	if ! command -v "$tool" >/dev/null; then
 		printf 'Required tool not found: %s\n' "$tool" >&2
 		exit 2
@@ -46,8 +47,7 @@ out=$(cd -- "$out" && pwd -P)
 common=(-march=la64v1.0 -mno-lsx -mno-lasx -mno-relax -mstrict-align
     -ffreestanding -fpie -fno-stack-protector -fno-unwind-tables
     -fno-asynchronous-unwind-tables -g -I"$arch" -I"$uts/common"
-    -nostdinc -isystem "$("${cross}gcc" -print-file-name=include)"
-    -Ulinux -U__linux -U__linux__ -U__gnu_linux__)
+    -nostdinc -isystem "$("${cross}gcc" -print-file-name=include)")
 cflags=(-std=gnu11 -O2 -Wall -Wextra -Werror)
 ldflags=(--no-relax --build-id=none -z max-page-size=0x1000)
 
@@ -59,7 +59,7 @@ ldflags=(--no-relax --build-id=none -z max-page-size=0x1000)
 "${cross}objcopy" -O pei-loongarch64 --subsystem efi-app --image-base 0 \
     -j .text -j .rodata -j .reloc "$out/loader.elf" "$out/BOOTLOONGARCH64.EFI"
 
-make -C "$platform/unix" OUT="$out" CROSS_COMPILE="$cross"
+"$make" -C "$platform/unix" OUT="$out" CROSS_COMPILE="$cross"
 
 for elf in "$out/loader.elf" "$out/unix"; do
 	segments=$(LC_ALL=C "${cross}readelf" -lW "$elf")

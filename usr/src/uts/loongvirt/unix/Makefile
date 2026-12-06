@@ -18,8 +18,12 @@ CRYPTO_UTS := $(UTS)/common/crypto
 
 include $(UTS)/common/Makefile.files
 
-CROSS_COMPILE ?= $(if $(shell command -v loongarch64-unknown-solaris2.11-gcc),loongarch64-unknown-solaris2.11-,loongarch64-linux-gnu-)
+TARGET_TRIPLE := loongarch64-unknown-solaris2.11
+CROSS_COMPILE ?= $(TARGET_TRIPLE)-
 CC := $(CROSS_COMPILE)gcc
+ifneq ($(shell $(CC) -dumpmachine 2>/dev/null),$(TARGET_TRIPLE))
+$(error Required GCC target: $(TARGET_TRIPLE) (tried $(CC)))
+endif
 LD := $(CROSS_COMPILE)ld
 NM := $(CROSS_COMPILE)nm
 OBJDUMP := $(CROSS_COMPILE)objdump
@@ -34,8 +38,7 @@ PRIV_CONST := $(OUT)/include/sys/priv_const.h
 RPC_SZTYPES := $(OUT)/include/rpc/rpc_sztypes.h
 
 CPPFLAGS += -D_KERNEL -D_ELF64 -D__EXTENSIONS__ -I$(ARCH) -I$(PLATFORM) -I$(UTS)/common \
-	-I$(SRC)/head -I$(OUT)/include -nostdinc -isystem $(shell $(CC) -print-file-name=include) \
-	-Ulinux -U__linux -U__linux__ -U__gnu_linux__
+	-I$(SRC)/head -I$(OUT)/include -nostdinc -isystem $(shell $(CC) -print-file-name=include)
 ARCHFLAGS := -march=la64v1.0 -mabi=lp64s -mno-lsx -mno-lasx -mno-relax \
 	-mstrict-align -mdirect-extern-access
 USER_PROBE_FLAGS = $(filter-out -mabi=lp64s -mdirect-extern-access,$(ARCHFLAGS)) -mabi=lp64d
@@ -152,6 +155,9 @@ SHAREFS_OBJECTS := $(addprefix $(OUT)/,sharetab.o sharefs_vfsops.o sharefs_vnops
 TMPFS_OBJECTS := $(addprefix $(OUT)/,tmp_dir.o tmp_subr.o tmp_tnode.o tmp_vfsops.o tmp_vnops.o)
 FDFS_OBJECTS := $(OUT)/fdops.o
 DOORFS_OBJECTS := $(addprefix $(OUT)/,door_support.o door_sys.o door_vnops.o)
+PORTFS_OBJECTS := $(addprefix $(OUT)/,port.o port_vnops.o port_fd.o port_fop.o)
+SYSCALL_OBJECTS := $(DOORFS_OBJECTS) $(PORTFS_OBJECTS) $(addprefix $(OUT)/,$(PIPE_OBJS))
+SYSCALL_MODULES := $(addprefix $(OUT)/kernel/sys/,doorfs pipe portfs)
 STARTUP_FS_OBJECTS := $(SPECFS_OBJECTS) $(FIFOFS_OBJECTS) $(DEVFS_OBJECTS) \
 	$(DEV_OBJECTS) $(NAMEFS_OBJECTS) $(PROCFS_OBJECTS) $(CTFS_OBJECTS) \
 	$(OBJFS_OBJECTS) $(MNTFS_OBJECTS) $(BOOTFS_OBJECTS) $(SHAREFS_OBJECTS) $(TMPFS_OBJECTS) $(FDFS_OBJECTS)
@@ -183,11 +189,13 @@ ROOT_FS_MODULES := $(addprefix $(OUT)/kernel/fs/,ufs hsfs zfs) $(OUT)/kernel/mis
 	$(ZFS_CRYPTO_MODULES)
 ROOT_DRIVER_MODULES := $(addprefix $(OUT)/kernel/drv/,rootnex laecam pseudo options clone)
 ROOT_DRIVER_OBJECTS := $(addprefix $(OUT)/,rootnex.o laecam.o pseudonex.o options.o clone.o)
-LOGIN_DRIVERS := kstat log mm random sad sysevent sysmsg
+LOGIN_DRIVERS := kstat log mm random sad sy sysevent sysmsg
 LOGIN_MODULES := $(addprefix $(OUT)/kernel/drv/,$(LOGIN_DRIVERS))
 LOGIN_CONFIGS := $(addsuffix .conf,$(LOGIN_MODULES))
-LOGIN_OBJECTS := $(addprefix $(OUT)/,kstat.o log.o mem.o random.o sad.o sysevent.o sysmsg.o)
+LOGIN_OBJECTS := $(addprefix $(OUT)/,gentty.o kstat.o log.o mem.o random.o sad.o sysevent.o sysmsg.o)
 ELFEXEC_OBJECTS := $(addprefix $(OUT)/,elf.o elf_notes.o core_shstrtab.o)
+INTPEXEC_OBJECTS := $(addprefix $(OUT)/,$(INTPEXEC_OBJS))
+EXEC_MODULES := $(addprefix $(OUT)/kernel/exec/,elfexec intpexec)
 DLD_OBJECTS := $(addprefix $(OUT)/,dld_drv.o dld_proto.o dld_str.o dld_flow.o)
 DLS_OBJECTS := $(addprefix $(OUT)/,dls.o dls_link.o dls_mod.o dls_stat.o dls_mgmt.o)
 MAC_OBJECTS := $(addprefix $(OUT)/,mac.o mac_bcast.o mac_client.o mac_datapath_setup.o mac_flow.o \
@@ -198,10 +206,10 @@ SCHED_MODULES := $(addprefix $(OUT)/kernel/sched/,TS TS_DPTBL SDC)
 VIRTIO_OBJECTS := $(addprefix $(OUT)/,virtio_main.o virtio_dma.o virtio_legacy.o virtio_modern.o virtio_mmio.o)
 BLOCK_OBJECTS := $(OUT)/vioblk.o $(OUT)/blkdev.o $(OUT)/cmlb.o
 BLOCK_MODULES := $(addprefix $(OUT)/kernel/,misc/virtio drv/vioblk drv/blkdev misc/cmlb)
-MODULE_DEPS := $(addprefix $(OUT)/,specfs-deps.o dev-deps.o dld-deps.o dls-deps.o consconfig-deps.o conskbd-deps.o wc-deps.o ufs-deps.o ts-deps.o vioblk-deps.o blkdev-deps.o zfs-deps.o digest-deps.o swrand-deps.o random-deps.o)
-GATE_MODULES := $(STARTUP_FS_MODULES) $(OUT)/kernel/sys/doorfs $(CONSOLE_MODULES) $(ROOT_FS_MODULES) $(SCHED_MODULES) \
+MODULE_DEPS := $(addprefix $(OUT)/,specfs-deps.o dev-deps.o dld-deps.o dls-deps.o consconfig-deps.o conskbd-deps.o wc-deps.o ufs-deps.o ts-deps.o vioblk-deps.o blkdev-deps.o zfs-deps.o digest-deps.o swrand-deps.o random-deps.o pipe-deps.o)
+GATE_MODULES := $(STARTUP_FS_MODULES) $(SYSCALL_MODULES) $(CONSOLE_MODULES) $(ROOT_FS_MODULES) $(SCHED_MODULES) \
 	$(ROOT_DRIVER_MODULES) $(LOGIN_MODULES) $(BLOCK_MODULES) $(addprefix $(OUT)/kernel/drv/,asy ramdisk dld) \
-	$(OUT)/kernel/exec/elfexec $(addprefix $(OUT)/kernel/misc/,strplumb dls mac)
+	$(EXEC_MODULES) $(addprefix $(OUT)/kernel/misc/,strplumb dls mac)
 GATE_MODULE_EXPORTS := $(OUT)/gate-module-exports.rsp
 RUNTIME_ZLIB_OBJECTS := $(addprefix $(OUT)/,inflate.o inftrees.o inffast.o \
 	adler32.o crc32.o zutil.o deflate.o trees.o)
@@ -578,10 +586,15 @@ $(CONSOLE_CONFIGS) $(addprefix $(OUT)/kernel/drv/,ramdisk.conf pseudo.conf optio
 
 $(OUT)/elf.o $(OUT)/elf_notes.o: $(OUT)/%.o: $(UTS)/common/exec/elf/%.c
 $(OUT)/core_shstrtab.o: $(SRC)/common/core/core_shstrtab.c
+$(INTPEXEC_OBJECTS): $(OUT)/%.o: $(UTS)/common/exec/intp/%.c
 $(ELFEXEC_OBJECTS): | $(PRIV_CONST) $(PRIV_NAMES)
 	$(CC) $(CPPFLAGS) -I$(SRC)/common/core $(ARCHFLAGS) $(MI_CFLAGS) $(MODULE_CFLAGS) -MMD -MP -c $< -o $@
+$(INTPEXEC_OBJECTS): | $(PRIV_NAMES)
+	$(CC) $(CPPFLAGS) $(ARCHFLAGS) $(MI_CFLAGS) $(MODULE_CFLAGS) -MMD -MP -c $< -o $@
 
 $(OUT)/kernel/exec/elfexec: $(ELFEXEC_OBJECTS)
+$(OUT)/kernel/exec/intpexec: $(INTPEXEC_OBJECTS)
+$(EXEC_MODULES):
 	mkdir -p $(@D)
 	$(LD) --no-relax -r -o $@ $^
 
@@ -632,10 +645,12 @@ $(DLD_OBJECTS): $(OUT)/%.o: $(UTS)/common/io/dld/%.c
 $(DLS_OBJECTS): $(OUT)/%.o: $(UTS)/common/io/dls/%.c
 $(MAC_OBJECTS): $(OUT)/%.o: $(UTS)/common/io/mac/%.c
 $(OUT)/door_sys.o $(OUT)/door_vnops.o: $(OUT)/%.o: $(UTS)/common/fs/doorfs/%.c
+$(PORTFS_OBJECTS): $(OUT)/%.o: $(UTS)/common/fs/portfs/%.c
+$(addprefix $(OUT)/,$(PIPE_OBJS)): $(OUT)/%.o: $(UTS)/common/syscall/%.c
 $(OUT)/door_support.o: $(ARCH)/os/door_support.c
 $(DLD_OBJECTS) $(DLS_OBJECTS) $(MAC_OBJECTS): CPPFLAGS += -I$(UTS)/common/io/bpf
 $(DEV_OBJECTS): CPPFLAGS += -I$(UTS)/common/fs/zfs -I$(UTS)/common/io/bpf
-$(STARTUP_FS_OBJECTS) $(DOORFS_OBJECTS) $(DLD_OBJECTS) $(DLS_OBJECTS) $(MAC_OBJECTS) $(CONSOLE_OBJECTS) $(UFS_OBJECTS) $(HSFS_OBJECTS) $(ROOT_DRIVER_OBJECTS) $(LOGIN_OBJECTS) $(VIRTIO_OBJECTS) $(BLOCK_OBJECTS): | $(PRIV_CONST) $(PRIV_NAMES)
+$(STARTUP_FS_OBJECTS) $(SYSCALL_OBJECTS) $(DLD_OBJECTS) $(DLS_OBJECTS) $(MAC_OBJECTS) $(CONSOLE_OBJECTS) $(UFS_OBJECTS) $(HSFS_OBJECTS) $(ROOT_DRIVER_OBJECTS) $(LOGIN_OBJECTS) $(VIRTIO_OBJECTS) $(BLOCK_OBJECTS): | $(PRIV_CONST) $(PRIV_NAMES)
 	$(CC) $(CPPFLAGS) $(ARCHFLAGS) $(MI_CFLAGS) $(MODULE_CFLAGS) -MMD -MP -c $< -o $@
 
 $(OUT)/kernel/fs/specfs: $(SPECFS_OBJECTS) $(OUT)/specfs-deps.o
@@ -651,6 +666,9 @@ $(OUT)/kernel/fs/sharefs: $(SHAREFS_OBJECTS)
 $(OUT)/kernel/fs/tmpfs: $(TMPFS_OBJECTS)
 $(OUT)/kernel/fs/fdfs: $(FDFS_OBJECTS)
 $(OUT)/kernel/sys/doorfs: $(DOORFS_OBJECTS)
+$(OUT)/kernel/sys/pipe: $(addprefix $(OUT)/,$(PIPE_OBJS)) $(OUT)/pipe-deps.o
+$(OUT)/kernel/sys/portfs: $(PORTFS_OBJECTS)
+$(OUT)/pipe-deps.o: CPPFLAGS += -DLA_MODULE_PIPE
 $(OUT)/specfs-deps.o: CPPFLAGS += -DLA_MODULE_SPECFS
 $(OUT)/dev-deps.o: CPPFLAGS += -DLA_MODULE_DEV
 $(OUT)/dld-deps.o: CPPFLAGS += -DLA_MODULE_DLD
@@ -710,12 +728,13 @@ $(OUT)/kernel/drv/options: $(OUT)/options.o
 $(OUT)/kernel/drv/clone: $(OUT)/clone.o
 $(OUT)/kernel/drv/mm: $(OUT)/mem.o
 $(OUT)/kernel/drv/random: $(OUT)/random.o $(OUT)/random-deps.o
-$(filter-out $(OUT)/kernel/drv/mm $(OUT)/kernel/drv/random,$(LOGIN_MODULES)): $(OUT)/kernel/drv/%: $(OUT)/%.o
+$(OUT)/kernel/drv/sy: $(OUT)/gentty.o
+$(filter-out $(OUT)/kernel/drv/mm $(OUT)/kernel/drv/random $(OUT)/kernel/drv/sy,$(LOGIN_MODULES)): $(OUT)/kernel/drv/%: $(OUT)/%.o
 $(OUT)/kernel/misc/virtio: $(VIRTIO_OBJECTS)
 $(OUT)/kernel/drv/vioblk: $(OUT)/vioblk.o $(OUT)/vioblk-deps.o
 $(OUT)/kernel/drv/blkdev: $(OUT)/blkdev.o $(OUT)/blkdev-deps.o
 $(OUT)/kernel/misc/cmlb: $(OUT)/cmlb.o
-$(STARTUP_FS_MODULES) $(CONSOLE_MODULES) $(ROOT_FS_MODULES) $(ROOT_DRIVER_MODULES) $(LOGIN_MODULES) $(SCHED_MODULES) $(BLOCK_MODULES) $(OUT)/kernel/drv/dld $(OUT)/kernel/misc/dls $(OUT)/kernel/misc/mac $(OUT)/kernel/sys/doorfs: module.lds
+$(STARTUP_FS_MODULES) $(CONSOLE_MODULES) $(ROOT_FS_MODULES) $(ROOT_DRIVER_MODULES) $(LOGIN_MODULES) $(SCHED_MODULES) $(BLOCK_MODULES) $(OUT)/kernel/drv/dld $(OUT)/kernel/misc/dls $(OUT)/kernel/misc/mac $(SYSCALL_MODULES): module.lds
 	mkdir -p $(@D)
 	$(LD) --no-relax -r -T module.lds -o $@ $(filter %.o,$^)
 
@@ -788,9 +807,9 @@ $(OUT)/param.o: $(UTS)/common/conf/param.c
 -include $(OBJECTS:.o=.d) $(BOOTSTRAP_ONLY_OBJECTS:.o=.d) \
 	$(GENUNIX_BOOTSTRAP_OBJECTS:.o=.d) $(GENUNIX_RUNTIME_OBJECTS:.o=.d) \
 	$(GENUNIX_BZIP2_OBJECTS:.o=.d) \
-	$(KRTLD_OBJECTS:.o=.d) $(GATE_MAIN_OBJECTS:.o=.d) $(STARTUP_FS_OBJECTS:.o=.d) $(DOORFS_OBJECTS:.o=.d) \
+	$(KRTLD_OBJECTS:.o=.d) $(GATE_MAIN_OBJECTS:.o=.d) $(STARTUP_FS_OBJECTS:.o=.d) $(SYSCALL_OBJECTS:.o=.d) \
 	$(UFS_OBJECTS:.o=.d) $(HSFS_OBJECTS:.o=.d) $(ZFS_OBJECTS:.o=.d) $(ZFS_CRYPTO_OBJECTS:.o=.d) \
 	$(ROOT_DRIVER_OBJECTS:.o=.d) $(LOGIN_OBJECTS:.o=.d) $(SCHED_OBJECTS:.o=.d) \
 	$(VIRTIO_OBJECTS:.o=.d) $(BLOCK_OBJECTS:.o=.d) \
-	$(ELFEXEC_OBJECTS:.o=.d) $(DLD_OBJECTS:.o=.d) $(DLS_OBJECTS:.o=.d) $(MAC_OBJECTS:.o=.d) $(MODULE_DEPS:.o=.d) $(CONSOLE_OBJECTS:.o=.d) \
+	$(ELFEXEC_OBJECTS:.o=.d) $(INTPEXEC_OBJECTS:.o=.d) $(DLD_OBJECTS:.o=.d) $(DLS_OBJECTS:.o=.d) $(MAC_OBJECTS:.o=.d) $(MODULE_DEPS:.o=.d) $(CONSOLE_OBJECTS:.o=.d) \
 	$(RUNTIME_ZLIB_OBJECTS:.o=.d) $(OUT)/fssnap_if.d $(OUT)/ramdisk.d $(OUT)/asy.d $(OUT)/strplumb.d $(OUT)/unix.d

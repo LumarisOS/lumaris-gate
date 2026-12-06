@@ -1,3 +1,4 @@
+#include <sys/errno.h>
 #include <sys/la_modstubs.h>
 
 	.macro module name, namespace
@@ -104,6 +105,9 @@
 	ld.d	$ra, $sp, 88
 	addi.d	$sp, $sp, 96
 	b	.Lmodstub_fallback
+.Lsockfs_syscall_unavailable:
+	li.w	$a0, ENOSYS
+	b	set_errno
 
 	module specfs, fs
 	stub specfs, common_specvp, nomod_zero
@@ -198,24 +202,24 @@
 	end_module zfs
 
 	module sockfs, fs
-	stub sockfs, so_socket, nomod_zero
-	stub sockfs, so_socketpair, nomod_zero
-	stub sockfs, bind, nomod_zero
-	stub sockfs, listen, nomod_zero
-	stub sockfs, accept, nomod_zero
-	stub sockfs, connect, nomod_zero
-	stub sockfs, shutdown, nomod_zero
-	stub sockfs, recv, nomod_zero
-	stub sockfs, recvfrom, nomod_zero
-	stub sockfs, recvmsg, nomod_zero
-	stub sockfs, send, nomod_zero
-	stub sockfs, sendmsg, nomod_zero
-	stub sockfs, sendto, nomod_zero
-	stub sockfs, getpeername, nomod_zero
-	stub sockfs, getsockname, nomod_zero
-	stub sockfs, getsockopt, nomod_zero
-	stub sockfs, setsockopt, nomod_zero
-	stub sockfs, sockconfig, nomod_zero
+	stub sockfs, so_socket, .Lsockfs_syscall_unavailable
+	stub sockfs, so_socketpair, .Lsockfs_syscall_unavailable
+	stub sockfs, bind, .Lsockfs_syscall_unavailable
+	stub sockfs, listen, .Lsockfs_syscall_unavailable
+	stub sockfs, accept, .Lsockfs_syscall_unavailable
+	stub sockfs, connect, .Lsockfs_syscall_unavailable
+	stub sockfs, shutdown, .Lsockfs_syscall_unavailable
+	stub sockfs, recv, .Lsockfs_syscall_unavailable
+	stub sockfs, recvfrom, .Lsockfs_syscall_unavailable
+	stub sockfs, recvmsg, .Lsockfs_syscall_unavailable
+	stub sockfs, send, .Lsockfs_syscall_unavailable
+	stub sockfs, sendmsg, .Lsockfs_syscall_unavailable
+	stub sockfs, sendto, .Lsockfs_syscall_unavailable
+	stub sockfs, getpeername, .Lsockfs_syscall_unavailable
+	stub sockfs, getsockname, .Lsockfs_syscall_unavailable
+	stub sockfs, getsockopt, .Lsockfs_syscall_unavailable
+	stub sockfs, setsockopt, .Lsockfs_syscall_unavailable
+	stub sockfs, sockconfig, .Lsockfs_syscall_unavailable
 	stub sockfs, sock_getmsg, nomod_zero
 	stub sockfs, sock_putmsg, nomod_zero
 	stub sockfs, snf_segmap, nomod_einval, LA_MODS_NOUNLOAD, 1

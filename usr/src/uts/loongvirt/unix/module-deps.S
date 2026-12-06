@@ -15,7 +15,7 @@
 	.byte	0
 	.popsection
 
-#if defined(LA_MODULE_SPECFS)
+#if defined(LA_MODULE_SPECFS) || defined(LA_MODULE_PIPE)
 	needed fs/fifofs
 #elif defined(LA_MODULE_DEV)
 	needed fs/devfs
