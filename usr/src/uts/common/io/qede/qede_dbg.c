@@ -182,8 +182,8 @@ qede_dump_bytes(char *buf, int len)
 {
 	int i;
 	for (i = 0; i < len; i += 8, buf+=8) {
-		cmn_err(CE_NOTE, 
-		    "!%.02x %.02x %.02x %.02x %.02x %.02x %.02x %.02x",
+		cmn_err(CE_NOTE,
+		    "!%02x %02x %02x %02x %02x %02x %02x %02x",
 		    buf[i + 0] & 0xff, buf[i + 1] & 0xff,
 		    buf[i + 2] & 0xff, buf[i + 3] & 0xff,
 		    buf[i + 4] & 0xff, buf[i + 5] & 0xff,

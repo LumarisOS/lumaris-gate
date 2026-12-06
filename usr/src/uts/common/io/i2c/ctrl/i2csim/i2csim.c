@@ -591,7 +591,8 @@ i2csim_attach(dev_info_t *dip, ddi_attach_cmd_t cmd)
 		i2c_ctrl_register_free(reg);
 		if (ret != 0) {
 			dev_err(i2csim.sim_dip, CE_WARN, "failed to register "
-			    "controller %zu with i2c framework: 0x%x", i, ret);
+			    "controller %lu with i2c framework: 0x%x",
+			    (ulong_t)i, ret);
 			(void) i2csim_unregister(&i2csim, false);
 			goto err;
 		}

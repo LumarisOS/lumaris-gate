@@ -355,7 +355,7 @@ at24c_i2c_init(at24c_t *at)
 		if ((err = i2c_client_claim_addr(at->at_dip, &addr, 0,
 		    &at->at_clients[i])) != I2C_CORE_E_OK) {
 			dev_err(at->at_dip, CE_WARN, "failed to claim client "
-			    "%zu address 0x%x: 0x%x", i, addr.ia_addr, err);
+			    "%lu address 0x%x: 0x%x", (ulong_t)i, addr.ia_addr, err);
 			return (false);
 		}
 	}
@@ -377,7 +377,7 @@ at24c_i2c_init(at24c_t *at)
 		if ((err = i2c_reg_handle_init(at->at_clients[i], &attr,
 		    &at->at_regs[i])) != I2C_CORE_E_OK) {
 			dev_err(at->at_dip, CE_WARN, "failed to create "
-			    "register handle %zu: %s (0x%x)", i,
+			    "register handle %lu: %s (0x%x)", (ulong_t)i,
 			    i2c_client_errtostr(at->at_clients[i], err), err);
 			return (false);
 		}

@@ -863,7 +863,7 @@ i2c_port_init(i2c_ctrl_t *ctrl, dev_info_t *pdip, i2c_nexus_t *pnex,
 	for (size_t i = 0; i < sizeof (name) && name[i] != '\0'; i++) {
 		if (!isalnum(name[i])) {
 			dev_err(pdip, CE_WARN, "port %u name %s uses invalid "
-			    "character at byte %zu", portno, name, i);
+			    "character at byte %lu", portno, name, (ulong_t)i);
 			return (false);
 		}
 	}

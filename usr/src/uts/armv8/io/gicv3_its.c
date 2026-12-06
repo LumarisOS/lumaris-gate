@@ -1455,16 +1455,16 @@ gicv3_its_alloc_table(gicv3_its_state_t *sc, uint32_t baser_idx,
 
 	if (num_pages > 256) {
 		dev_err(sc->its_dip, CE_WARN,
-		    "BASERn[%u]: table too large (%zu entries * %zu bytes)",
-		    baser_idx, num_entries, entry_sz);
+		    "BASERn[%u]: table too large (%lu entries * %lu bytes)",
+		    baser_idx, (ulong_t)num_entries, (ulong_t)entry_sz);
 		return (-1);
 	}
 
 	if (gicv3_contig_alloc(sc->its_dip, table_sz, page_sz,
 	    vap, pap, dma_hdlp, acc_hdlp) != DDI_SUCCESS) {
 		dev_err(sc->its_dip, CE_WARN,
-		    "BASERn[%u]: DMA allocation failed (%zu bytes)",
-		    baser_idx, table_sz);
+		    "BASERn[%u]: DMA allocation failed (%lu bytes)",
+		    baser_idx, (ulong_t)table_sz);
 		return (-1);
 	}
 

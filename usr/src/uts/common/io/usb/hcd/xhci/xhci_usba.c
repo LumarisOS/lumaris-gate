@@ -625,9 +625,9 @@ xhci_hcdi_pipe_close(usba_pipe_handle_data_t *ph, usb_flags_t usb_flags)
 			 * fail the whole operation.
 			 */
 			xhci_error(xhcip, "failed to unconfigure periodic "
-			    "endpoint %u of device with slot %hhu and port %hd "
+			    "endpoint %u of device with slot %u and port %d "
 			    "(%d)",
-			    epid, xd->xd_slot, xd->xd_port, ret);
+			    epid, (unsigned int)xd->xd_slot, xd->xd_port, ret);
 		}
 	}
 
