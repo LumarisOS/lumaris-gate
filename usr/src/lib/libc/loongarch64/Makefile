@@ -12,7 +12,8 @@ COMOBJS =	bcmp.o bcopy.o bsearch.o bzero.o explicit_bzero.o \
 		memccpy.o memchr.o memcmp.o memcpy.o memmem.o memmove.o \
 		memset.o qsort.o strtol.o strtoul.o strtoll.o strtoull.o
 
-GENOBJS =	_getsp.o abs.o byteorder.o cuexit.o ecvt.o endian.o \
+GENOBJS =	_getsp.o abs.o arc4random.o arc4random_uniform.o attrat.o \
+		byteorder.o cuexit.o ecvt.o endian.o \
 		errlst.o jump_context.o ldivide.o lock.o makectxt.o new_list.o \
 		qcvt.o setjmp.o siginfolst.o strcmp.o strcpy.o strlen.o \
 		strncmp.o strncpy.o strnlen.o sync_instruction_memory.o

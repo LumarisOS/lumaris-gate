@@ -10,7 +10,9 @@
 #define	REG_TP	2
 #define	REG_SP	3
 #define	REG_A0	4
+#define	REG_T0	12
 #define	REG_FP	22
+#define	REG_S8	31
 #define	REG_PC	32
 #endif
 

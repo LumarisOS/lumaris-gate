@@ -314,6 +314,8 @@ extern ssize_t	proc_get_cwd(pid_t, char *, size_t);
 #define	BPT	((instr_t)0xcc)
 #elif defined(__aarch64__)
 #define	BPT	((instr_t)0xd4207d00)
+#elif defined(__loongarch64)
+#define	BPT	((instr_t)0x002a0000)
 #endif
 
 /*

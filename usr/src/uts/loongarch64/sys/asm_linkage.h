@@ -5,6 +5,13 @@
 
 #ifdef _ASM
 
+#define	CPTRSHIFT	3
+#define	CLONGSHIFT	3
+#define	CPTRSIZE	(1 << CPTRSHIFT)
+#define	CLONGSIZE	(1 << CLONGSHIFT)
+#define	CPTRMASK	(CPTRSIZE - 1)
+#define	CLONGMASK	(CLONGSIZE - 1)
+
 #define	ANSI_PRAGMA_WEAK(sym, stype)	ANSI_PRAGMA_WEAK2(_##sym, sym, stype)
 #define	ANSI_PRAGMA_WEAK2(alias, sym, stype)	\
 	.weak	alias;				\

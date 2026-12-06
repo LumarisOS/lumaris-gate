@@ -1,5 +1,9 @@
 #include "thr_uberdata.h"
+#include <procfs.h>
 #include <sys/stack.h>
+
+extern int getlwpstatus(thread_t, lwpstatus_t *);
+extern int putlwpregs(thread_t, prgregset_t);
 
 void
 set_curthread(void *thread)
@@ -41,6 +45,43 @@ setup_context(ucontext_t *context, void *(*start)(ulwp_t *), ulwp_t *thread,
 	context->uc_mcontext.gregs[REG_TP] = (greg_t)(thread + 1);
 	context->uc_mcontext.gregs[REG_RA] = (greg_t)_lwp_start;
 	return (0);
+}
+
+void
+getgregs(ulwp_t *thread, gregset_t regs)
+{
+	lwpstatus_t status;
+
+	if (getlwpstatus(thread->ul_lwpid, &status) != 0) {
+		(void) memset(regs, 0, sizeof (gregset_t));
+		return;
+	}
+	regs[REG_RA] = status.pr_reg[REG_RA];
+	regs[REG_SP] = status.pr_reg[REG_SP];
+	for (int reg = REG_FP; reg <= REG_S8; reg++)
+		regs[reg] = status.pr_reg[reg];
+	regs[REG_PC] = status.pr_reg[REG_PC];
+}
+
+void
+setgregs(ulwp_t *thread, gregset_t regs)
+{
+	lwpstatus_t status;
+
+	if (getlwpstatus(thread->ul_lwpid, &status) != 0)
+		return;
+	status.pr_reg[REG_RA] = regs[REG_RA];
+	status.pr_reg[REG_SP] = regs[REG_SP];
+	for (int reg = REG_FP; reg <= REG_S8; reg++)
+		status.pr_reg[reg] = regs[reg];
+	status.pr_reg[REG_PC] = regs[REG_PC];
+	putlwpregs(thread->ul_lwpid, status.pr_reg);
+}
+
+void
+smt_pause(void)
+{
+	__asm__ volatile ("nop");
 }
 
 void

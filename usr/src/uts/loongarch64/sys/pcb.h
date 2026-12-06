@@ -16,6 +16,7 @@ typedef struct pcb {
 	uint_t pcb_syscall_rval;
 } pcb_t;
 
+#ifdef _KERNEL
 extern void la_fpu_save(fpregset_t *);
 extern void la_fpu_restore(const fpregset_t *);
 
@@ -27,6 +28,7 @@ la_fpu_setregs(fpregset_t *dst, const fpregset_t *src)
 	dst->__fcsr &= LA_FPU_FCSR_MASK;
 	dst->__pad = 0;
 }
+#endif
 #endif
 
 #define	DEBUG_PENDING	0x002

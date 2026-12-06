@@ -801,6 +801,13 @@ Pfgcore(struct ps_prochandle *P, int fd, core_content_t content)
 	struct utsname uts;
 	uint_t nphdrs, nshdrs;
 
+#if defined(__loongarch64)
+	if (P->status.pr_dmodel != PR_MODEL_LP64) {
+		errno = ENOTSUP;
+		return (-1);
+	}
+#endif
+
 	if (ftruncate64(fd, 0) != 0)
 		return (-1);
 
@@ -872,7 +879,7 @@ Pfgcore(struct ps_prochandle *P, int fd, core_content_t content)
 #elif defined(__i386) || defined(__amd64)
 		ehdr.e_machine = EM_386;
 		ehdr.e_ident[EI_DATA] = ELFDATA2LSB;
-#elif defined(__aarch64__)
+#elif defined(__aarch64__) || defined(__loongarch64)
 		/* XXXARM: There isn't one, obviously... */
 #else
 #error "unknown machine type"
@@ -935,6 +942,10 @@ Pfgcore(struct ps_prochandle *P, int fd, core_content_t content)
 #elif defined(__aarch64__)
 		ehdr.e_machine = EM_AARCH64;
 		ehdr.e_ident[EI_DATA] = ELFDATA2LSB;
+#elif defined(__loongarch64)
+		ehdr.e_machine = EM_LOONGARCH;
+		ehdr.e_ident[EI_DATA] = ELFDATA2LSB;
+		ehdr.e_flags = EF_LARCH_OBJABI_V1 | EF_LARCH_ABI_DOUBLE_FLOAT;
 #else
 #error "unknown machine type"
 #endif

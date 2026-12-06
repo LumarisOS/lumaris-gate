@@ -78,7 +78,7 @@ extern int Pissyscall_prev_indirect(struct ps_prochandle *, uintptr_t,
 /* sparc stack is doubleword aligned for 64-bit values */
 #define	PSTACK_ALIGN32(sp)	((sp) & ~(2 * sizeof (int32_t) - 1))
 #define	PSTACK_ALIGN64(sp)	((sp) & ~(2 * sizeof (int64_t) - 1))
-#elif defined(__aarch64__)
+#elif defined(__aarch64__) || defined(__loongarch64)
 #define	PSTACK_ALIGN32(sp)	((sp) & ~(2 * sizeof (int64_t) - 1))
 #define	PSTACK_ALIGN64(sp)	((sp) & ~(2 * sizeof (int64_t) - 1))
 #else

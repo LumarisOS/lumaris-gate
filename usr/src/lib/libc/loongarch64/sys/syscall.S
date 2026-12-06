@@ -69,4 +69,30 @@
 	libc_systemcall __systemcall, 1
 	libc_systemcall __systemcall6, 0
 
+	ENTRY(__lwp_park)
+	move	$a2, $a1
+	move	$a1, $a0
+	li.w	$a0, 0
+	SYSTRAP_RVAL1(lwp_park)
+	SYSLWPERR
+	RET
+	SET_SIZE(__lwp_park)
+
+	ENTRY(__lwp_unpark)
+	move	$a1, $a0
+	li.w	$a0, 1
+	SYSTRAP_RVAL1(lwp_park)
+	SYSLWPERR
+	RET
+	SET_SIZE(__lwp_unpark)
+
+	ENTRY(__lwp_unpark_all)
+	move	$a2, $a1
+	move	$a1, $a0
+	li.w	$a0, 2
+	SYSTRAP_RVAL1(lwp_park)
+	SYSLWPERR
+	RET
+	SET_SIZE(__lwp_unpark_all)
+
 	.section .note.GNU-stack,"",@progbits

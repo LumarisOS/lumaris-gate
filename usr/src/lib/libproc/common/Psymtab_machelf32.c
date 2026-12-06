@@ -427,7 +427,11 @@ fake_elf(struct ps_prochandle *P, file_info_t *fptr, uintptr_t addr,
 			    (long)pltentries, PLTREL_MIN_ENTRIES);
 			goto bad;
 		}
+#if defined(__loongarch64)
+		if (pltentries == 0)
+#else
 		if (pltentries < PLTREL_MIN_ENTRIES + 2)
+#endif
 			goto done_with_plt;
 
 		/*
@@ -436,6 +440,8 @@ fake_elf(struct ps_prochandle *P, file_info_t *fptr, uintptr_t addr,
 		 */
 #if defined(__aarch64__)	/* XXXARM: Don't do this ,do it properly */
 		pltsz = pltentries * M_PLT_ENTSIZE + M_PLT_RESERVSZ;
+#elif defined(__loongarch64)
+		pltsz = pltentries * LA_PLT_ENTSIZE + LA_PLT_RESERVSZ;
 #else
 		pltsz = (pltentries + M_PLT_XNumber) * M_PLT_ENTSIZE;
 #endif
@@ -705,7 +711,11 @@ done_with_plt:
 		sp->sh_link = 0;
 		sp->sh_info = 0;
 		sp->sh_addralign = SH_ADDRALIGN;
+#if defined(__loongarch64)
+		sp->sh_entsize = LA_PLT_ENTSIZE;
+#else
 		sp->sh_entsize = M_PLT_ENTSIZE;
+#endif
 
 		if (Pread(P, &elfdata[off], sp->sh_size, sp->sh_addr) !=
 		    sp->sh_size) {

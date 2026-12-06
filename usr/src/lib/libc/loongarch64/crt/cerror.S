@@ -26,4 +26,6 @@ __cerror:
 	.cfi_endproc
 	.size	__cerror, . - __cerror
 
+	.comm	errno, 4, 4
+
 	.section .note.GNU-stack,"",@progbits
