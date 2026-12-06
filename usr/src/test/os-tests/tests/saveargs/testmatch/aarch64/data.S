@@ -71,3 +71,20 @@ FUNC(gcc_10_larger_fp_off)
 	stp	x4, x5, [sp, #304]
 	stp	x6, x7, [sp, #320]
 SET_SIZE(gcc_10_larger_fp_off, gcc_10_larger_fp_off_end)
+
+FUNC(gcc_15_fp_relative)
+	add	x29, sp, #1, lsl #12
+	stp	x0, x1, [x29, #16]
+	str	x2, [x29, #32]
+SET_SIZE(gcc_15_fp_relative, gcc_15_fp_relative_end)
+
+FUNC(gcc_15_register_fp)
+	add	x29, sp, x12
+	stp	x0, x1, [x29, #16]
+	str	x2, [x29, #32]
+SET_SIZE(gcc_15_register_fp, gcc_15_register_fp_end)
+
+FUNC(gcc_15_wrong_base)
+	add	x29, sp, x12
+	stp	x0, x1, [sp, #16]
+SET_SIZE(gcc_15_wrong_base, gcc_15_wrong_base_end)

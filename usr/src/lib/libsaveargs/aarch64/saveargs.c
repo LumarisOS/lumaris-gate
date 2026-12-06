@@ -36,15 +36,15 @@
  *				+-------+
  *		fp	-->     |  %fp  |
  *				+-------+
- *		[fp, #8]	|  %x0  |
+ *		[fp, #8]	|  %lr  |
  *				+-------+
- *		[fp, #16]	|  %x1  |
+ *		[fp, #16]	|  %x0  |
  *				+-------+
- *		[fp, #24]	|  %r2  |
+ *		[fp, #24]	|  %x1  |
  *				+-------+
  *		...
  *				+-------+
- *		[fp, #64]	|  %r7  |
+ *		[fp, #72]	|  %x7  |
  *				+-------+
  *
  * For example, for the following function,
@@ -88,6 +88,7 @@
 #include <sys/sysmacros.h>
 #include <sys/types.h>
 
+#include <stdint.h>
 #include <string.h>
 #include <saveargs.h>
 
@@ -172,7 +173,7 @@ decode_str(uint32_t instr, str_insn_t *ret)
 }
 
 typedef struct {
-	uint16_t add_imm;
+	uint32_t add_imm;
 	uint8_t add_rd;
 	uint8_t add_rn;
 } add_insn_t;
@@ -180,6 +181,8 @@ typedef struct {
 /* 64bit add immediate */
 #define	INSN_ADD_MASK		0xff800000
 #define	INSN_ADD_IMM		0x91000000
+#define	INSN_ADD_EXT_MASK	0xffe0fc00
+#define	INSN_ADD_EXT_UXTX	0x8b206000
 
 #define	ADD_IMM12(x)	bitx32(x, 21, 10)
 #define	ADD_RN(x)	bitx32(x, 9, 5)
@@ -189,7 +192,14 @@ static inline boolean_t
 decode_add(uint32_t insn, add_insn_t *ret)
 {
 	if ((insn & INSN_ADD_MASK) == INSN_ADD_IMM) {
-		ret->add_imm = ADD_IMM12(insn);
+		ret->add_imm = ADD_IMM12(insn) << (bitx32(insn, 22, 22) ? 12 : 0);
+		ret->add_rn = ADD_RN(insn);
+		ret->add_rd = ADD_RD(insn);
+
+		return (B_TRUE);
+	}
+	if ((insn & INSN_ADD_EXT_MASK) == INSN_ADD_EXT_UXTX) {
+		ret->add_imm = UINT32_MAX;
 		ret->add_rn = ADD_RN(insn);
 		ret->add_rd = ADD_RD(insn);
 
@@ -199,7 +209,6 @@ decode_add(uint32_t insn, add_insn_t *ret)
 	return (B_FALSE);
 }
 
-/* Each register should be deposited at [#sp, N+2*8] */
 #define	reg_to_offset(x) ((x + 2) * 8)
 
 /*
@@ -212,7 +221,7 @@ saveargs_has_args(uint8_t *ins, size_t size, uint_t argc, int start_index)
 {
 	uint16_t found = 0;
 	boolean_t have_fp_save = B_FALSE;
-	uint16_t fp_sp_offset = 0;
+	uint32_t fp_sp_offset = 0;
 
 	argc = MIN(argc, 8);
 
@@ -238,37 +247,36 @@ saveargs_has_args(uint8_t *ins, size_t size, uint_t argc, int start_index)
 
 		str_insn_t str;
 		if (decode_str(*instr, &str) == B_TRUE) {
-			/* Saved arguments are offsets of the stack pointer */
-			if (str.str_rn != REG_SP)
+			if (str.str_rn != REG_FP && (str.str_rn != REG_SP ||
+			    fp_sp_offset == UINT32_MAX))
 				continue;
 
+			uint32_t offset = str.str_rn == REG_SP ? fp_sp_offset : 0;
 			if ((str.str_rt <= REG_X7) &&
 			    (str.str_imm12 == (reg_to_offset(str.str_rt) +
-			    fp_sp_offset))) {
+			    offset))) {
 				found |= (1 << str.str_rt);
 			}
 		}
 
 		stp_insn_t stp;
 		if (decode_stp(*instr, &stp) == B_TRUE) {
-			/*
-			 * Saved arguments should be plain offsets of the
-			 * stack pointer
-			 */
 			if ((stp.stp_immmode != STP_SIGNED_OFFSET) ||
-			    (stp.stp_rn != REG_SP)) {
+			    (stp.stp_rn != REG_FP && (stp.stp_rn != REG_SP ||
+			    fp_sp_offset == UINT32_MAX))) {
 				continue;
 			}
 
+			uint32_t offset = stp.stp_rn == REG_SP ? fp_sp_offset : 0;
 			if ((stp.stp_rt <= REG_X7) &&
 			    (stp.stp_imm7 == (reg_to_offset(stp.stp_rt) +
-			    fp_sp_offset))) {
+			    offset))) {
 				found |= (1 << stp.stp_rt);
 			}
 
 			if ((stp.stp_rt2 <= REG_X7) &&
 			    (stp.stp_imm7 == ((reg_to_offset(stp.stp_rt2) +
-			    fp_sp_offset) - 8))) {
+			    offset) - 8))) {
 				found |= (1 << stp.stp_rt2);
 			}
 		}

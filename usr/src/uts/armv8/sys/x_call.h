@@ -72,6 +72,8 @@ typedef struct xc_msg {
  */
 #if defined(_KERNEL)
 
+struct cpu;
+
 extern void	xc_init_cpu(struct cpu *);
 extern void	xc_fini_cpu(struct cpu *);
 extern int	xc_flush_cpu(struct cpu *);

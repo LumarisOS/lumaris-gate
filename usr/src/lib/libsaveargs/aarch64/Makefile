@@ -28,6 +28,8 @@ include ../../Makefile.lib.64
 
 TYPES=library standalone
 
+DYNFLAGS += $(ZIGNORE)
+
 INSTALL_DEPS_library = $(ROOTLINKS) $(ROOTLIBS)
 INSTALL_DEPS_standalone = $(ROOTLIBS)
 

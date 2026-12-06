@@ -27,6 +27,9 @@ DEF_TEST(gcc_10_align);
 DEF_TEST(gcc_10_basic);
 DEF_TEST(gcc_10_stack_spill);
 DEF_TEST(gcc_10_larger_fp_off);
+DEF_TEST(gcc_15_fp_relative);
+DEF_TEST(gcc_15_register_fp);
+DEF_TEST(gcc_15_wrong_base);
 
 int
 main(int argc, char **argv)
@@ -60,6 +63,9 @@ main(int argc, char **argv)
 	TEST_GOOD(gcc_10_basic, 4);
 	TEST_GOOD(gcc_10_stack_spill, 8);
 	TEST_GOOD(gcc_10_larger_fp_off, 8);
+	TEST_GOOD(gcc_15_fp_relative, 3);
+	TEST_GOOD(gcc_15_register_fp, 3);
+	TEST_BAD(gcc_15_wrong_base, 2);
 
 	return (res);
 }

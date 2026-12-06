@@ -427,7 +427,7 @@ _fasttrap:
 	tbnz	w20, #14, .L_dtrace_pid	// if (w20 & 0x4000) goto .L_dtrace_pid
 	and	w20, w20, #0x7fff
 	cmp	w20, #T_LASTFAST
-	b.cc	1f
+	b.ls	1f
 	mov	w20, #0
 1:
 	ldr	x8, =fasttrap_table
