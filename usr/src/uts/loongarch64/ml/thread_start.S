@@ -1,3 +1,4 @@
+#include <sys/la_cpu.h>
 #include <sys/la_thread.h>
 
 	.text
@@ -10,5 +11,8 @@ la_thread_start:
 	addi.d	$sp, $sp, LA_THREAD_FRAME_SIZE
 	move	$fp, $zero
 	la.local $ra, thread_exit
+	li.w	$t1, LA_CRMD_IE
+	move	$t2, $t1
+	csrxchg	$t1, $t2, LA_CSR_CRMD
 	jr	$t0
 	.size la_thread_start, . - la_thread_start

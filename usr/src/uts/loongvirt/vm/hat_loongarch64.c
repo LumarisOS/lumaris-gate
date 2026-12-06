@@ -134,6 +134,7 @@ la_hat_access_trap(struct regs *regs)
 	const uintptr_t addr = regs->r_badv;
 	const boolean_t user = (regs->r_prmd & LA_PRMD_PPLV_MASK) == LA_PRMD_USER;
 	struct hat *hat;
+	uint64_t mode;
 	uint_t prot;
 	boolean_t handled;
 
@@ -159,9 +160,11 @@ la_hat_access_trap(struct regs *regs)
 		hat = NULL;
 	if (hat == NULL)
 		return (B_FALSE);
+	mode = la_csr_xchg(LA_CSR_CRMD, regs->r_prmd & LA_PRMD_PIE, LA_CRMD_IE);
 	mutex_enter(&hat->lh_lock);
 	handled = la_mapping_touch(la_mapping_find(hat, addr), prot, user);
 	mutex_exit(&hat->lh_lock);
+	(void) la_csr_xchg(LA_CSR_CRMD, mode, LA_CRMD_IE);
 	return (handled);
 }
 
