@@ -41,6 +41,9 @@ _dwarf_is_32bit_abs_reloc(unsigned int type, unsigned machine)
     unsigned r = 0;
 
     switch (machine) {
+    case EM_RISCV:
+        r = (type == R_RISCV_32 || type == R_RISCV_TLS_DTPREL32);
+        break;
     case EM_LOONGARCH:
         r = (type == R_LARCH_32);
         break;
@@ -240,6 +243,9 @@ _dwarf_is_64bit_abs_reloc(unsigned int type, unsigned machine)
     unsigned r = 0;
 
     switch (machine) {
+    case EM_RISCV:
+        r = (type == R_RISCV_64 || type == R_RISCV_TLS_DTPREL64);
+        break;
     case EM_LOONGARCH:
         r = (type == R_LARCH_64 || type == R_LARCH_TLS_DTPREL64);
         break;

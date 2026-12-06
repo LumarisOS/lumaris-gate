@@ -385,6 +385,8 @@ prepare_elf64(dtrace_hdl_t *dtp, const dof_hdr_t *dof, dof_elf64_t *dep,
 				type = R_AARCH64_ABS64;
 			} else if (mach == EM_LOONGARCH) {
 				type = R_LARCH_64;
+			} else if (mach == EM_RISCV) {
+				type = R_RISCV_64;
 			} else {
 				static const char msg[] = "unknown target mach";
 				upanic(msg, sizeof (msg));
@@ -601,6 +603,9 @@ dump_elf64(dtrace_hdl_t *dtp, const dof_hdr_t *dof, int mach, int datamodel,
 	if (mach == EM_LOONGARCH) {
 		elf_file.ehdr.e_ident[EI_OSABI] = ELFOSABI_SOLARIS;
 		elf_file.ehdr.e_flags = DT_LOONGARCH_FLAGS;
+	} else if (mach == EM_RISCV) {
+		elf_file.ehdr.e_ident[EI_OSABI] = ELFOSABI_SOLARIS;
+		elf_file.ehdr.e_flags = EF_RISCV_FLOAT_ABI_DOUBLE;
 	}
 	elf_file.ehdr.e_type = ET_REL;
 	elf_file.ehdr.e_machine = mach;
@@ -624,6 +629,8 @@ dump_elf64(dtrace_hdl_t *dtp, const dof_hdr_t *dof, int mach, int datamodel,
 	shp = &elf_file.shdr[ESHDR_DOF];
 	shp->sh_name = 11; /* DTRACE_SHSTRTAB64[11] = ".SUNW_dof" */
 	shp->sh_flags = SHF_ALLOC;
+	if (mach == EM_RISCV && de.de_nrel != 0)
+		shp->sh_flags |= SHF_WRITE;
 	shp->sh_type = SHT_SUNW_dof;
 	shp->sh_offset = off;
 	shp->sh_size = dof->dofh_filesz;
@@ -918,6 +925,48 @@ dt_modtext_loongarch64(Elf_Data *text, int isenabled, const GElf_Rela *rela)
 	return (0);
 }
 
+#define	DT_RISCV_AUIPC_RA	0x00000097
+#define	DT_RISCV_AUIPC_T1	0x00000317
+#define	DT_RISCV_JALR_RA	0x000080e7
+#define	DT_RISCV_JR_T1		0x00030067
+#define	DT_RISCV_NOP		0x00000013
+#define	DT_RISCV_RET		0x00008067
+#define	DT_RISCV_ZERO_A0		0x00000513
+
+static int
+dt_modtext_riscv64(Elf_Data *text, int isenabled, const GElf_Rela *rela,
+    uint32_t *off)
+{
+	uint32_t insns[2], replacement;
+	char *site;
+	uint_t type = GELF_R_TYPE(rela->r_info);
+
+	if ((rela->r_offset & (sizeof (uint16_t) - 1)) != 0 ||
+	    rela->r_offset > text->d_size ||
+	    text->d_size - rela->r_offset < sizeof (insns) ||
+	    rela->r_addend != 0 || (type != R_RISCV_CALL &&
+	    type != R_RISCV_CALL_PLT && type != R_RISCV_NONE))
+		return (-1);
+
+	site = (char *)text->d_buf + rela->r_offset;
+	bcopy(site, insns, sizeof (insns));
+	if (insns[0] == DT_RISCV_AUIPC_RA) {
+		replacement = isenabled ? DT_RISCV_ZERO_A0 : DT_RISCV_NOP;
+		if (insns[1] != DT_RISCV_JALR_RA && insns[1] != replacement)
+			return (-1);
+	} else if (!isenabled && insns[0] == DT_RISCV_AUIPC_T1) {
+		replacement = DT_RISCV_RET;
+		if (insns[1] != DT_RISCV_JR_T1 && insns[1] != replacement)
+			return (-1);
+	} else {
+		return (-1);
+	}
+
+	bcopy(&replacement, site + sizeof (replacement), sizeof (replacement));
+	*off += sizeof (replacement);
+	return (0);
+}
+
 /*PRINTFLIKE5*/
 static int
 dt_link_error(dtrace_hdl_t *dtp, Elf *elf, int fd, dt_link_pair_t *bufs,
@@ -1023,6 +1072,11 @@ process_obj(dtrace_hdl_t *dtp, const char *obj, int *eprobesp, int mach)
 	    ehdr.e_ident[EI_DATA] != ELFDATA2LSB)) {
 		return (dt_link_error(dtp, elf, fd, bufs,
 		    "incorrect LoongArch ELF ABI for object file: %s", obj));
+	}
+	if (mach == EM_RISCV && (ehdr.e_ident[EI_DATA] != ELFDATA2LSB ||
+	    (ehdr.e_flags & EF_RISCV_FLOAT_ABI) != EF_RISCV_FLOAT_ABI_DOUBLE)) {
+		return (dt_link_error(dtp, elf, fd, bufs,
+		    "expected RV64 LP64D ELF ABI for object file: %s", obj));
 	}
 
 	/*
@@ -1376,6 +1430,18 @@ process_obj(dtrace_hdl_t *dtp, const char *obj, int *eprobesp, int mach)
 					    "unsupported LoongArch probe site in %s at "
 					    "0x%llx", obj, (u_longlong_t)rela.r_offset));
 				}
+			} else if (mach == EM_RISCV) {
+				if (shdr_rel.sh_type != SHT_RELA ||
+				    dt_modtext_riscv64(data_tgt, eprobe, &rela,
+				    &off) != 0) {
+					return (dt_link_error(dtp, elf, fd, bufs,
+					    "unsupported RISC-V probe site in %s at "
+					    "0x%llx", obj, (u_longlong_t)rela.r_offset));
+				}
+				rela.r_info = GELF_R_INFO(ndx, R_RISCV_NONE);
+				if (!gelf_update_rela(data_rel, i, &rela))
+					goto err;
+				(void) elf_flagdata(data_rel, ELF_C_SET, ELF_F_DIRTY);
 			} else {
 				static const char *msg = "unknown target ISA";
 				upanic(msg, strlen(msg));
@@ -1448,6 +1514,8 @@ dtrace_program_link(dtrace_hdl_t *dtp, dtrace_prog_t *pgp, uint_t dflags,
 		mach = EM_AARCH64;
 #elif defined(__loongarch64)
 		mach = EM_LOONGARCH;
+#elif defined(__riscv) && __riscv_xlen == 64
+		mach = EM_RISCV;
 #else
 #error Unknown platform
 #endif
@@ -1457,6 +1525,9 @@ dtrace_program_link(dtrace_hdl_t *dtp, dtrace_prog_t *pgp, uint_t dflags,
 		datamodel = ELFDATA2LSB;
 	} else if (strcmp(dtp->dt_target, "loongarch64") == 0) {
 		mach = EM_LOONGARCH;
+		datamodel = ELFDATA2LSB;
+	} else if (strcmp(dtp->dt_target, "riscv64") == 0) {
+		mach = EM_RISCV;
 		datamodel = ELFDATA2LSB;
 	} else if (strcmp(dtp->dt_target, "x86") == 0) {
 		if (dtp->dt_oflags & DTRACE_O_LP64) {
@@ -1472,6 +1543,10 @@ dtrace_program_link(dtrace_hdl_t *dtp, dtrace_prog_t *pgp, uint_t dflags,
 	if (mach == EM_LOONGARCH && !(dtp->dt_oflags & DTRACE_O_LP64)) {
 		return (dt_link_error(dtp, NULL, -1, NULL,
 		    "the LoongArch target requires a 64-bit data model"));
+	}
+	if (mach == EM_RISCV && !(dtp->dt_oflags & DTRACE_O_LP64)) {
+		return (dt_link_error(dtp, NULL, -1, NULL,
+		    "the RISC-V target requires a 64-bit data model"));
 	}
 
 	/*

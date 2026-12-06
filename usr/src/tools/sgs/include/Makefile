@@ -27,6 +27,7 @@ include ../../../Makefile.master
 #
 
 ROOTHDRS=	dlfcn.h		\
+		elf.h		\
 		gelf.h		\
 		libelf.h	\
 		proc_service.h	\

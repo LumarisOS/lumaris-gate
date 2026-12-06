@@ -728,6 +728,30 @@ extern "C" {
 #ifndef EM_RISCV
 #define EM_RISCV         243
 #endif
+#ifndef R_RISCV_32
+#define R_RISCV_32       1
+#endif
+#ifndef R_RISCV_64
+#define R_RISCV_64       2
+#endif
+#ifndef R_RISCV_TLS_DTPREL32
+#define R_RISCV_TLS_DTPREL32 8
+#endif
+#ifndef R_RISCV_TLS_DTPREL64
+#define R_RISCV_TLS_DTPREL64 9
+#endif
+#ifndef R_RISCV_ADD32
+#define R_RISCV_ADD32    35
+#endif
+#ifndef R_RISCV_ADD64
+#define R_RISCV_ADD64    36
+#endif
+#ifndef R_RISCV_SUB32
+#define R_RISCV_SUB32    39
+#endif
+#ifndef R_RISCV_SUB64
+#define R_RISCV_SUB64    40
+#endif
 #ifndef EM_BPF
 #define EM_BPF           247
 #endif

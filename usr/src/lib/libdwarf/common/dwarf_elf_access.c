@@ -701,6 +701,8 @@ update_entry(Dwarf_Debug dbg,
     Dwarf_Signed addend = 0;
     Dwarf_Unsigned reloc_size = 0;
     Dwarf_Unsigned symtab_entry_count = 0;
+    int add_reloc = 0;
+    int sub_reloc = 0;
 
     if (symtab_section_entrysize == 0) {
         *error = DW_DLE_SYMTAB_SECTION_ENTRYSIZE_ZERO;
@@ -746,10 +748,17 @@ update_entry(Dwarf_Debug dbg,
         sym->st_size = sym32->st_size;
     }
 
+    add_reloc = machine == EM_RISCV &&
+        (type == R_RISCV_ADD32 || type == R_RISCV_ADD64);
+    sub_reloc = machine == EM_RISCV &&
+        (type == R_RISCV_SUB32 || type == R_RISCV_SUB64);
     /* Determine relocation size */
-    if (_dwarf_is_32bit_abs_reloc(type, machine)) {
+    if (_dwarf_is_32bit_abs_reloc(type, machine) ||
+        ((add_reloc || sub_reloc) &&
+        (type == R_RISCV_ADD32 || type == R_RISCV_SUB32))) {
         reloc_size = 4;
-    } else if (_dwarf_is_64bit_abs_reloc(type, machine)) {
+    } else if (_dwarf_is_64bit_abs_reloc(type, machine) ||
+        add_reloc || sub_reloc) {
         reloc_size = 8;
     } else {
         *error = DW_DLE_RELOC_SECTION_RELOC_TARGET_SIZE_UNKNOWN;
@@ -771,7 +780,7 @@ update_entry(Dwarf_Debug dbg,
         /*  See also: READ_UNALIGNED_SAFE in
             dwarf_elfread.c  */
 
-        if (!is_rela) {
+        if (!is_rela || add_reloc || sub_reloc) {
             READ_UNALIGNED_SAFE(dbg,presentval,
                 targ,reloc_size);
         }
@@ -780,7 +789,8 @@ update_entry(Dwarf_Debug dbg,
             and st_value will be zero.
             But a few compilers have
             presentval zero and st_value set. */
-        outval = presentval + sym->st_value + addend ;
+        outval = sub_reloc ? presentval - (sym->st_value + addend) :
+            presentval + sym->st_value + addend;
         WRITE_UNALIGNED_LOCAL(dbg,targ,
             &outval,sizeof(outval),reloc_size);
     }

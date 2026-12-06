@@ -355,6 +355,8 @@ update_entry(Dwarf_Debug dbg,
     Dwarf_Half machine  = obj->f_machine;
     struct generic_symentry *symp = 0;
     int is_rela = rela->gr_is_rela;
+    int add_reloc = 0;
+    int sub_reloc = 0;
 
     offset = rela->gr_offset;
     addend = rela->gr_addend;
@@ -372,10 +374,17 @@ update_entry(Dwarf_Debug dbg,
         return DW_DLV_ERROR;
     }
 
+    add_reloc = machine == EM_RISCV &&
+        (type == R_RISCV_ADD32 || type == R_RISCV_ADD64);
+    sub_reloc = machine == EM_RISCV &&
+        (type == R_RISCV_SUB32 || type == R_RISCV_SUB64);
     /* Determine relocation size */
-    if (_dwarf_is_32bit_abs_reloc(type, machine)) {
+    if (_dwarf_is_32bit_abs_reloc(type, machine) ||
+        ((add_reloc || sub_reloc) &&
+        (type == R_RISCV_ADD32 || type == R_RISCV_SUB32))) {
         reloc_size = 4;
-    } else if (_dwarf_is_64bit_abs_reloc(type, machine)) {
+    } else if (_dwarf_is_64bit_abs_reloc(type, machine) ||
+        add_reloc || sub_reloc) {
         reloc_size = 8;
     } else {
         *error = DW_DLE_RELOC_SECTION_RELOC_TARGET_SIZE_UNKNOWN;
@@ -401,7 +410,7 @@ update_entry(Dwarf_Debug dbg,
         /*  See also: READ_UNALIGNED_SAFE in
             dwarf_elf_access.c  */
 
-        if (!is_rela) {
+        if (!is_rela || add_reloc || sub_reloc) {
             READ_UNALIGNED_SAFE(dbg,presentval,
                 targ,reloc_size);
         }
@@ -410,7 +419,8 @@ update_entry(Dwarf_Debug dbg,
             and st_value will be zero.
             But a few compilers have
             presentval zero and st_value set. */
-        outval = presentval + symp->gs_value + addend;
+        outval = sub_reloc ? presentval - (symp->gs_value + addend) :
+            presentval + symp->gs_value + addend;
         WRITE_UNALIGNED_LOCAL(dbg,targ,
             &outval,sizeof(outval),reloc_size);
     }

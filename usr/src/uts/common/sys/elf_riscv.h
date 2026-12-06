@@ -52,6 +52,11 @@ extern "C" {
 #define	R_RISCV_TLS_DTPREL64	9
 #define	R_RISCV_TLS_TPREL32	10
 #define	R_RISCV_TLS_TPREL64	11
+#define	R_RISCV_CALL		18
+#define	R_RISCV_CALL_PLT	19
+
+#define	EF_RISCV_FLOAT_ABI		0x0006
+#define	EF_RISCV_FLOAT_ABI_DOUBLE	0x0004
 
 /*
  * Processor specific section types
