@@ -81,9 +81,11 @@ $(NOT_AARCH64_BLD)SUBDIRS += \
 	abi \
 	c_synonyms	\
 	libcpc		\
-	libmvec		\
 	libpctx		\
-	libresolv	\
+	libresolv
+
+$(NOT_AARCH64_BLD)$(NOT_LOONGARCH64_BLD)SUBDIRS += \
+	libmvec		\
 	libm1
 
 SUBDIRS +=				\

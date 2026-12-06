@@ -84,6 +84,7 @@ extern "C" {
 
 #if defined(vax) || defined(ns32000) || defined(sun386) || defined(i386) || \
 	defined(__i386) || defined(__amd64) || defined(__aarch64__) ||	\
+	defined(__loongarch__) ||					\
 	defined(MIPSEL) || defined(_MIPSEL) || defined(BIT_ZERO_ON_RIGHT) || \
 	defined(__alpha__) || defined(__alpha) || \
 	(defined(__Lynx__) && defined(__x86__))

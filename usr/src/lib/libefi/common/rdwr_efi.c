@@ -111,13 +111,8 @@ struct dk_map2  default_vtoc_map[NDKMAP] = {
 
 #if defined(_SUNOS_VTOC_16)
 
-#if defined(i386) || defined(__amd64) || defined(__aarch64__)
 	{	V_BOOT,		V_UNMNT	},		/* i - 8 */
 	{	V_ALTSCTR,	0	},		/* j - 9 */
-
-#else
-#error No VTOC format defined.
-#endif			/* defined(i386) */
 
 	{	V_UNASSIGNED,	0	},		/* k - 10 */
 	{	V_UNASSIGNED,	0	},		/* l - 11 */

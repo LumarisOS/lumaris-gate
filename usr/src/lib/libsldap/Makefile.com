@@ -46,7 +46,8 @@ SRCDIR =	../common
 
 CFLAGS +=	$(CCVERBOSE)
 LOCFLAGS +=	-D_REENTRANT -DSUNW_OPTIONS
-CPPFLAGS +=	-I../common -I$(SRC)/lib/libldap5/include/ldap \
+CPPFLAGS +=	-I../common -I$(SRC)/lib/libnsl/nss \
+		-I$(SRC)/lib/libldap5/include/ldap \
 		-I$(ADJUNCT_PROTO)/usr/include/mps $(LOCFLAGS)
 
 CERRWARN +=	-_gcc=-Wno-parentheses
