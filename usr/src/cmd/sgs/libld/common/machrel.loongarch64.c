@@ -20,7 +20,7 @@ static const Rel_entry loongarch_relocs[R_LARCH_NUM] = {
 	[R_LARCH_COPY] = { 0, 0, 0 },
 	[R_LARCH_JUMP_SLOT] = { 0, FLG_RE_PLTREL, 8 },
 	[R_LARCH_TLS_DTPMOD64] = { 0, 0, 8 },
-	[R_LARCH_TLS_DTPREL64] = { 0, 0, 8 },
+	[R_LARCH_TLS_DTPREL64] = { 0, FLG_RE_UNALIGN, 8 },
 	[R_LARCH_TLS_TPREL64] = { 0, 0, 8 },
 	[R_LARCH_ADD32] = { 0, FLG_RE_LOCLBND | FLG_RE_UNALIGN, 4 },
 	[R_LARCH_ADD64] = { 0, FLG_RE_LOCLBND | FLG_RE_UNALIGN, 8 },
@@ -563,6 +563,9 @@ do_activerelocs(Ofl_desc *ofl)
 			slots[(addr - got->os_shdr->sh_addr) / LA_GOT_ENTSIZE] = LE_64(value);
 			continue;
 		}
+		if (type == R_LARCH_TLS_DTPREL64 &&
+		    (rel->rel_flags & FLG_REL_LOAD) == 0)
+			type = R_LARCH_64;
 		rela = (Rela){ rel->rel_roffset, ELF64_R_INFO(0, type), rel->rel_raddend };
 		if ((rel->rel_flags & FLG_REL_PLT) != 0)
 			value = calc_plt_addr(rel->rel_sym, ofl);

@@ -1195,13 +1195,13 @@ ld_sym_adjust_vis(Sym_desc *sdp, Ofl_desc *ofl)
 		}
 
 		/*
-		 * If -Bsymbolic is in effect, and the symbol hasn't explicitly
-		 * been defined nodirect (via a mapfile), then bind the global
-		 * symbol symbolically and assign the STV_PROTECTED visibility
-		 * attribute.
+		 * If -Bsymbolic is in effect, bind global symbols symbolically
+		 * and assign STV_PROTECTED visibility unless they are nodirect
+		 * or require lookup in a standard filtee.
 		 */
 		if ((oflags & FLG_OF_SYMBOLIC) &&
-		    ((sdp->sd_flags & (FLG_SY_HIDDEN | FLG_SY_NDIR)) == 0)) {
+		    ((sdp->sd_flags &
+		    (FLG_SY_HIDDEN | FLG_SY_NDIR | FLG_SY_STDFLTR)) == 0)) {
 			sdp->sd_flags |= FLG_SY_PROTECT;
 			if (ELF_ST_VISIBILITY(sym->st_other) == STV_DEFAULT)
 				sym->st_other = STV_PROTECTED |

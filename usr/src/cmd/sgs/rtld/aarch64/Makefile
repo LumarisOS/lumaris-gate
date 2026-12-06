@@ -67,6 +67,7 @@ MAPFILE-ORDER =			../common/mapfile-order-gcc
 # Add any machine specific flags.
 SONAME=		/lib/ld.so.1
 CPPFLAGS +=	-D_ELF64
+LDLIBS +=	$(ELFLIBDIR)
 
 SGSMSGTARG +=	$(SGSMSGAARCH64) $(SGSMSG32) $(SGSMSG64)
 

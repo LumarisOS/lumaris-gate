@@ -5,6 +5,14 @@
 #define	EF_LARCH_ABI_DOUBLE_FLOAT	0x03
 #define	EF_LARCH_OBJABI_V1		0x40
 
+#define	LA_PLT_ENTSIZE			16
+#define	LA_PLT_RESERVSZ			32
+
+#define	SHF_ORDERED			0x40000000
+#define	SHF_EXCLUDE			0x80000000
+#define	SHN_BEFORE			0xff00
+#define	SHN_AFTER			0xff01
+
 #define	R_LARCH_NONE			0
 #define	R_LARCH_32			1
 #define	R_LARCH_64			2

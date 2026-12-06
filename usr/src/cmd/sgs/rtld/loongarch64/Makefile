@@ -18,9 +18,12 @@ include		../../../../Makefile.master
 include		$(SRC)/cmd/sgs/rtld/Makefile.com
 include		$(SRC)/lib/Makefile.lib.64
 
+DTROBJ =
+RTLD_DTRACE =
 MAPFILE-ORDER =	../common/mapfile-order-gcc
 SONAME =	/lib/ld.so.1
 CPPFLAGS +=	-D_ELF64
+LDLIBS +=	$(ELFLIBDIR)
 SGSMSGTARG +=	$(SGSMSG32) $(SGSMSG64)
 
 .KEEP_STATE:

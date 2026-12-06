@@ -1011,7 +1011,7 @@ ld_reloc_plt(Rel_desc *rsp, Ofl_desc *ofl)
 		rsp->rel_rtype = ortype;
 		return (1);
 	} else {
-		return (ld_add_actrel(0, rsp, ofl));
+		return (ld_add_actrel(FLG_REL_PLT, rsp, ofl));
 	}
 }
 
@@ -1558,7 +1558,7 @@ ld_process_sym_reloc(Ofl_desc *ofl, Rel_desc *reld, Rel *reloc, Is_desc *isp,
 	 *	reductions are being processed.
 	 *
 	 *  -	the -Bsymbolic flag is in use when building a shared object,
-	 *	and the symbol hasn't explicitly been defined as nodirect.
+	 *	and the symbol is neither nodirect nor a standard filter.
 	 *
 	 *  -	an executable (fixed address) is being created, and the symbol
 	 *	is defined in the executable.
@@ -1596,7 +1596,8 @@ ld_process_sym_reloc(Ofl_desc *ofl, Rel_desc *reld, Rel *reloc, Is_desc *isp,
 				local = TRUE;
 			else if ((flags & FLG_OF_EXEC) ||
 			    ((flags & FLG_OF_SYMBOLIC) &&
-			    ((sdp->sd_flags & FLG_SY_NDIR) == 0))) {
+			    ((sdp->sd_flags &
+			    (FLG_SY_NDIR | FLG_SY_STDFLTR)) == 0))) {
 				local = TRUE;
 			}
 		}

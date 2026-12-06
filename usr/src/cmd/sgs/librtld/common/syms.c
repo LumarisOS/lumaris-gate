@@ -36,6 +36,7 @@
 #include	<string.h>
 #include	"sgs.h"
 #include	"machdep.h"
+#include	"_machelf.h"
 #include	"msg.h"
 #include	"_librtld.h"
 

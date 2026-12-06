@@ -39,6 +39,8 @@ extern "C" {
 #include <sys/elf_SPARC.h>
 #elif defined(__aarch64__)
 #include <sys/elf_aarch64.h>
+#elif defined(__loongarch64)
+#include <sys/elf_loongarch.h>
 #elif defined(__riscv) && __riscv_xlen == 64
 #include <sys/elf_riscv.h>
 #endif

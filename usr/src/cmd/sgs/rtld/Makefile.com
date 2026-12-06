@@ -30,6 +30,7 @@ RTLD=		ld.so.1
 
 AVLOBJ=		avl.o
 DTROBJ=		dtrace_data.o
+RTLD_DTRACE=	-zdtrace=dtrace_data
 SGSCOMMONOBJ=	alist.o strhash.o
 BLTOBJ=		msg.o
 ELFCAPOBJ=	elfcap.o
@@ -122,7 +123,7 @@ LDLIBS +=	$(CONVLIBDIR) -lconv \
 		$(LDLIB) -lld
 
 DYNFLAGS +=	-i -e _rt_boot $(VERSREF) $(ZNODLOPEN) \
-		$(ZINTERPOSE) -zdtrace=dtrace_data '-R$$ORIGIN'
+		$(ZINTERPOSE) $(RTLD_DTRACE) '-R$$ORIGIN'
 
 BLTDEFS=	msg.h
 BLTDATA=	msg.c

@@ -25,7 +25,6 @@
 #define	LA_GOT_LINKMAP		1
 #define	LA_GOT_BINDER		2
 #define	LA_GOT_RESERVED		3
-#define	LA_PLT_ENTSIZE		16
-#define	LA_PLT_RESERVSZ		32
+#define	M_BIND_ADJ		4
 
 #endif
