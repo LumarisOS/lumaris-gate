@@ -24,7 +24,7 @@
 #	  All Rights Reserved
 
 case "$MACH" in
-  "u3b2"|"sparc"|"i386"|"ppc"|"aarch64" )
+  "u3b2"|"sparc"|"i386"|"ppc"|"aarch64"|"loongarch64"|"riscv64" )
 	echo "# VERSION=1
 
 zsmon:ttymon::0:/usr/lib/saf/ttymon	# " >_sactab

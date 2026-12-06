@@ -88,13 +88,7 @@ case "$MACH" in
 	cat <<-EOM
 	EOM
 	;;
-    "aarch64" )
-	#
-	# These are the AArch64 specific entries
-	# They depend on the build machine being an AArch64
-	#
-	cat <<-EOM
-	EOM
+	"aarch64" | "loongarch64" | "riscv64" )
 	;;
     * )
 	echo "Unknown Architecture"

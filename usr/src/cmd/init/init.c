@@ -2932,6 +2932,10 @@ write_ioctl_syscon()
 	(void) link(SYSTTY, SYSCON);
 	(void) umask(022);
 	fp = fopen(IOCTLSYSCON, "w");
+	if (fp == NULL) {
+		(void) umask(cmask);
+		return;
+	}
 
 	(void) fprintf(fp, "%x:%x:%x:%x:0", stored_syscon_termios.c_iflag,
 	    stored_syscon_termios.c_oflag, stored_syscon_termios.c_cflag,

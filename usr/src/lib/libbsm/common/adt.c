@@ -814,15 +814,18 @@ try_interface:
 			family = AF_INET;
 
 			if (adt_get_local_address(family, &al) != 0) {
+				struct in_addr loopback = {
+					.s_addr = htonl(INADDR_LOOPBACK)
+				};
+
 				adt_write_syslog("adt_get_local_address "
 				    "failed, no Audit IP address available, "
 				    "faking loopback and error",
 				    errno);
-				IN_SET_LOOPBACK_ADDR(
-				    (struct sockaddr_in *)&(al.addr.addr));
-				(void) memcpy(p_term->at_addr, &al.addr.addr,
+				(void) memcpy(p_term->at_addr, &loopback,
 				    AU_IPv4);
 				p_term->at_type = AU_IPv4;
+				errno = ENETDOWN;
 				return (-1);
 			}
 		}

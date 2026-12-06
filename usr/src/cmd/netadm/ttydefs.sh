@@ -94,7 +94,7 @@ contty4H:4800 opost onlcr:4800 hupcl sane::contty5H
 contty5H:19200 opost onlcr:19200 hupcl sane::conttyH
 " >ttydefs
 	;;
-  "aarch64")
+  "aarch64"|"loongarch64"|"riscv64")
 	echo "# VERSION=1
 460800:460800 hupcl:460800 hupcl::307200
 307200:307200 hupcl:307200 hupcl::230400

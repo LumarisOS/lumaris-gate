@@ -129,6 +129,8 @@ $if _ELF64
 	sh	{ ASSERT = { TYPE = OBJECT; SIZE = 1920; }; };
 	$elif _arm
 	sh	{ ASSERT = { TYPE = OBJECT; SIZE = 2064; }; };
+	$elif _loongarch
+	sh	{ ASSERT = { TYPE = OBJECT; SIZE = 1992; }; };
 	$else
 	$error Unknown architecture
 	$endif

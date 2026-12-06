@@ -81,7 +81,7 @@ case "$MACH" in
 	oplmsu	0	0	ldterm ttcompat
 " >iu.ap
 	;;
-  "aarch64")
+  "aarch64"|"loongarch64"|"riscv64")
 	echo "# /dev/console and /dev/contty autopush setup
 #
 #       major minor   lastminor       modules
