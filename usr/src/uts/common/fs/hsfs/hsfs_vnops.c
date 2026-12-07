@@ -1540,7 +1540,7 @@ hsfs_getpage(struct vnode *vp, offset_t off, size_t len, uint_t *protp,
 		DTRACE_PROBE1(hsfs_compute_ra, struct hsnode *, hp);
 	}
 	if (protp != NULL)
-		*protp = PROT_ALL;
+		*protp = PROT_ALL & ~PROT_WRITE;
 
 	return (pvn_getpages(hsfs_getapage, vp, off, len, protp, pl, plsz,
 	    seg, addr, rw, cred));
