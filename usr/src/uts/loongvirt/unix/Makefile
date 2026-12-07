@@ -93,7 +93,7 @@ GENUNIX_RUNTIME_OS := audit_core audit_memory audit_zone autoconf bio bitmap bit
 	clock_realtime clock_thread clock_tick condvar cpu cpu_event cred cyclic ddi ddi_periodic \
 	dacf dacf_clnt ddifm ddi_intr ddi_intr_irm ddi_nodeid ddi_ufm devcache devcfg devid_cache devpolicy dkioc_free_util \
 	driver driver_lyr dtrace_subr errorq evchannels fio flock fm ftrace group instance kdi kiconv ksensor \
-	id32 labelsys lgrp lgrp_topo lockstat_subr log_sysevent modhash modsubr ndifm nvpair_alloc_system retire_store \
+	id32 labelsys lgrp lgrp_topo lockstat_subr log_sysevent modhash modsubr ndifm nvpair_alloc_system pcifm retire_store \
 	modsysfile msacct mutex pg pghw pid priv project refstr rwlock rwstlock sched schedctl semaphore \
 	serializer session share sid sleepq softint strsubr sunddi sunmdi sunndi sunpci sunpm sysent task taskq \
 	timer timers tlabel turnstile vfs_conf vm_meter vm_pageout vm_subr waitq zone \
@@ -134,7 +134,7 @@ GATE_MAIN_VARIANTS := $(addprefix $(OUT)/,startup-main.o early_vm-main.o mlsetup
 GATE_MAIN_OBJECTS := $(filter-out $(OUT)/startup.o $(OUT)/early_vm.o $(OUT)/mlsetup.o,$(OBJECTS)) \
 	$(GATE_MAIN_VARIANTS) $(MP_DISCOVERY_OBJECTS) $(addprefix $(OUT)/,gate_startup.o mp_startup.o mp_entry.o gate_intr.o cbe.o ddi_impl.o la_dma.o \
 	lgrpplat.o gate_cpu.o gate_machdep.o kobj_kdi.o lwp_machdep.o fpu.o modstubs.o syscall.o \
-	font.o font_8x16.o)
+	font.o font_8x16.o boot_fb.o)
 GATE_MAIN_INPUTS := $(GATE_MAIN_OBJECTS) $(addprefix $(OUT)/,deflate.o trees.o) \
 	$(GENUNIX_RUNTIME) $(OUT)/dtracestubs-main.o
 
@@ -170,12 +170,13 @@ STARTUP_FS_MODULES := $(addprefix $(OUT)/kernel/fs/,specfs fifofs devfs dev \
 	namefs procfs ctfs objfs mntfs bootfs sharefs tmpfs fdfs)
 CONSOLE_DRIVER_OBJECTS := $(addprefix $(OUT)/,cons.o conskbd.o consms.o iwscons.o \
 	wscons.o vcons.o tem.o tem_safe.o ldterm.o uwidth.o ttcompat.o)
+EFIFB_OBJECTS := $(addprefix $(OUT)/,efifb.o gfxp_fb.o gfxp_bitmap.o)
 KBTRANS_OBJECTS := $(addprefix $(OUT)/,kbtrans.o kbtrans_keytables.o kbtrans_polled.o kbtrans_streams.o usb_keytables.o)
 CONSOLE_OBJECTS := $(addprefix $(OUT)/,consconfig.o consconfig_dacf.o consplat.o) \
-	$(CONSOLE_DRIVER_OBJECTS) $(KBTRANS_OBJECTS)
+	$(CONSOLE_DRIVER_OBJECTS) $(KBTRANS_OBJECTS) $(EFIFB_OBJECTS)
 CONSOLE_MODULES := $(OUT)/kernel/dacf/consconfig_dacf \
 	$(addprefix $(OUT)/kernel/misc/,consconfig kbtrans tem) \
-	$(addprefix $(OUT)/kernel/drv/,cn conskbd consms iwscn wc) \
+	$(addprefix $(OUT)/kernel/drv/,cn conskbd consms efifb iwscn wc) \
 	$(addprefix $(OUT)/kernel/strmod/,ldterm ttcompat)
 CONSOLE_CONFIGS := $(addprefix $(OUT)/kernel/drv/,asy.conf cn.conf conskbd.conf consms.conf iwscn.conf wc.conf)
 UFS_OBJECTS := $(addprefix $(OUT)/,ufs_alloc.o ufs_bmap.o ufs_dir.o ufs_xattr.o \
@@ -222,9 +223,15 @@ INET_CONFIGS := $(addprefix $(OUT)/kernel/drv/,$(addsuffix .conf,$(INET_DRIVERS)
 INET_STRMODS := $(addprefix $(OUT)/kernel/strmod/,arp icmp ip tcp udp)
 INET_SOCKMODS := $(addprefix $(OUT)/kernel/socketmod/,icmp tcp udp)
 
+USB := $(UTS)/common/io/usb
+USB_MODULES := $(addprefix $(OUT)/kernel/,misc/usba misc/hidparser \
+	drv/xhci drv/hubd drv/usb_mid drv/usb_ia drv/hid strmod/usbkbm)
+USB_OBJECTS := $(addprefix $(OUT)/usb/,$(USBA_OBJS) $(HIDPARSER_OBJS) \
+	$(XHCI_OBJS) $(HUBD_OBJS) $(USB_MID_OBJS) $(USB_IA_OBJS) $(HID_OBJS) $(USBKBM_OBJS))
+
 GATE_MODULES := $(STARTUP_FS_MODULES) $(SYSCALL_MODULES) $(CONSOLE_MODULES) $(ROOT_FS_MODULES) $(SCHED_MODULES) \
 	$(ROOT_DRIVER_MODULES) $(LOGIN_MODULES) $(BLOCK_MODULES) $(addprefix $(OUT)/kernel/drv/,asy ramdisk dld) \
-	$(EXEC_MODULES) $(INET_MODULES) $(addprefix $(OUT)/kernel/misc/,strplumb dls mac)
+	$(EXEC_MODULES) $(INET_MODULES) $(USB_MODULES) $(addprefix $(OUT)/kernel/misc/,strplumb dls mac)
 GATE_MODULE_EXPORTS := $(OUT)/gate-module-exports.rsp
 RUNTIME_ZLIB_OBJECTS := $(addprefix $(OUT)/,inflate.o inftrees.o inffast.o \
 	adler32.o crc32.o zutil.o deflate.o trees.o)
@@ -239,7 +246,7 @@ startup-fs-modules: $(STARTUP_FS_MODULES)
 root-fs-modules: $(ROOT_FS_MODULES)
 elfexec-module: $(OUT)/kernel/exec/elfexec
 gate-modules: $(GATE_MODULE_EXPORTS) $(CONSOLE_CONFIGS) $(LOGIN_CONFIGS) $(addprefix $(OUT)/kernel/drv/,ramdisk.conf pseudo.conf options.conf clone.conf vioblk.conf dld.conf zfs.conf) $(OUT)/kernel/drv/zfs \
-	$(INET_CONFIGS) $(INET_STRMODS) $(INET_SOCKMODS)
+	$(INET_CONFIGS) $(INET_STRMODS) $(INET_SOCKMODS) $(OUT)/kernel/drv/xhci.conf
 gate-main-link: $(GATE_MAIN_INPUTS) $(OUT)/unix.lds $(GATE_MODULE_EXPORTS)
 	$(LD) $(LDFLAGS) -T $(OUT)/unix.lds $(addprefix -u ,$(MODULE_EXPORTS)) \
 	    @$(GATE_MODULE_EXPORTS) -o $(OUT)/unix-main $(GATE_MAIN_INPUTS)
@@ -604,6 +611,17 @@ $(OUT)/font_8x16.c: $(SRC)/data/consfonts/ter-u16n.bdf
 $(OUT)/font_8x16.o: $(OUT)/font_8x16.c
 	$(CC) $(CPPFLAGS) $(ARCHFLAGS) $(MI_CFLAGS) -MMD -MP -c $< -o $@
 
+$(OUT)/startup-main.o $(OUT)/boot_fb.o: CPPFLAGS += -I$(UTS)/armv8 -I$(UTS)/armv8/boot
+
+$(OUT)/boot_fb.o: $(UTS)/armv8/boot/boot_fb.c
+	$(CC) $(CPPFLAGS) $(ARCHFLAGS) $(MI_CFLAGS) -MMD -MP -c $< -o $@
+
+$(EFIFB_OBJECTS): CPPFLAGS += -I$(UTS)/armv8
+$(OUT)/efifb.o: $(UTS)/armv8/io/efifb.c
+$(OUT)/gfxp_fb.o $(OUT)/gfxp_bitmap.o: $(OUT)/%.o: $(UTS)/armv8/io/gfx_private/%.c
+$(EFIFB_OBJECTS):
+	$(CC) $(CPPFLAGS) $(ARCHFLAGS) $(MI_CFLAGS) $(MODULE_CFLAGS) -MMD -MP -c $< -o $@
+
 $(OUT)/fssnap_if.o $(OUT)/ramdisk.o $(OUT)/asy.o $(OUT)/strplumb.o: $(OUT)/%.o: $(UTS)/common/io/%.c | $(PRIV_NAMES)
 	$(CC) $(CPPFLAGS) $(ARCHFLAGS) $(MI_CFLAGS) $(MODULE_CFLAGS) -MMD -MP -c $< -o $@
 
@@ -688,7 +706,7 @@ $(addprefix $(OUT)/,$(PIPE_OBJS)): $(OUT)/%.o: $(UTS)/common/syscall/%.c
 $(OUT)/door_support.o: $(ARCH)/os/door_support.c
 $(DLD_OBJECTS) $(DLS_OBJECTS) $(MAC_OBJECTS): CPPFLAGS += -I$(UTS)/common/io/bpf
 $(DEV_OBJECTS): CPPFLAGS += -I$(UTS)/common/fs/zfs -I$(UTS)/common/io/bpf
-$(STARTUP_FS_OBJECTS) $(SYSCALL_OBJECTS) $(DLD_OBJECTS) $(DLS_OBJECTS) $(MAC_OBJECTS) $(CONSOLE_OBJECTS) $(UFS_OBJECTS) $(HSFS_OBJECTS) $(ROOT_DRIVER_OBJECTS) $(LOGIN_OBJECTS) $(VIRTIO_OBJECTS) $(BLOCK_OBJECTS): | $(PRIV_CONST) $(PRIV_NAMES)
+$(STARTUP_FS_OBJECTS) $(SYSCALL_OBJECTS) $(DLD_OBJECTS) $(DLS_OBJECTS) $(MAC_OBJECTS) $(filter-out $(EFIFB_OBJECTS),$(CONSOLE_OBJECTS)) $(UFS_OBJECTS) $(HSFS_OBJECTS) $(ROOT_DRIVER_OBJECTS) $(LOGIN_OBJECTS) $(VIRTIO_OBJECTS) $(BLOCK_OBJECTS): | $(PRIV_CONST) $(PRIV_NAMES)
 	$(CC) $(CPPFLAGS) $(ARCHFLAGS) $(MI_CFLAGS) $(MODULE_CFLAGS) -MMD -MP -c $< -o $@
 
 $(OUT)/kernel/fs/specfs: $(SPECFS_OBJECTS) $(OUT)/specfs-deps.o
@@ -744,6 +762,7 @@ $(OUT)/kernel/misc/kbtrans: $(KBTRANS_OBJECTS)
 $(OUT)/kernel/drv/cn: $(OUT)/cons.o
 $(OUT)/kernel/drv/conskbd: $(OUT)/conskbd.o $(OUT)/conskbd-deps.o
 $(OUT)/kernel/drv/consms: $(OUT)/consms.o
+$(OUT)/kernel/drv/efifb: $(EFIFB_OBJECTS)
 $(OUT)/kernel/drv/iwscn: $(OUT)/iwscons.o
 $(OUT)/kernel/drv/wc: $(OUT)/wscons.o $(OUT)/vcons.o $(OUT)/wc-deps.o
 $(OUT)/kernel/misc/tem: $(OUT)/tem.o $(OUT)/tem_safe.o $(OUT)/consconfig-deps.o
@@ -798,16 +817,20 @@ INET_SOURCE_DIRS := $(INET) $(addprefix $(INET)/,arp cc icmp ilb ip rts sctp tcp
 	$(CRYPTO_UTS)/io $(CRYPTO_SRC)/md5 $(SRC)/common/inet $(SRC)/common/net/patricia
 $(foreach dir,$(INET_SOURCE_DIRS),$(eval $(call compile_module_objects,inet,$(dir))))
 
-define inet_module
-$(OUT)/kernel/$(1): $(addprefix $(OUT)/inet/,$(2)) $(if $(3),$(OUT)/inet/$(notdir $(1))-deps.o) module.lds
+define gate_subdir_module
+$(OUT)/kernel/$(2): $(addprefix $(OUT)/$(1)/,$(3)) $(if $(4),$(OUT)/$(1)/$(notdir $(2))-deps.o) module.lds
 	mkdir -p $$(@D)
 	$$(LD) --no-relax -r -T module.lds -o $$@ $$(filter %.o,$$^)
-INET_OBJECTS += $(2)
-ifneq ($(strip $(3)),)
-$(OUT)/inet/$(notdir $(1))-deps.o: module-deps.S
+ifneq ($(strip $(4)),)
+$(OUT)/$(1)/$(notdir $(2))-deps.o: module-deps.S Makefile
 	mkdir -p $$(@D)
-	$$(CC) $$(CPPFLAGS) -D_ASM $$(ARCHFLAGS) '-DLA_MODULE_DEPS=$(foreach dep,$(3),needed $(dep) ;)' -c $$< -o $$@
+	$$(CC) $$(CPPFLAGS) -D_ASM $$(ARCHFLAGS) '-DLA_MODULE_DEPS=$(foreach dep,$(4),needed $(dep) ;)' -c $$< -o $$@
 endif
+endef
+
+define inet_module
+$(call gate_subdir_module,inet,$(1),$(2),$(3))
+INET_OBJECTS += $(2)
 endef
 
 $(eval $(call inet_module,drv/ip,$(IP_OBJS),misc/md5 misc/kcf crypto/swrand misc/hook misc/neti misc/cc cc/cc_sunreno cc/cc_newreno cc/cc_cubic))
@@ -831,6 +854,23 @@ $(eval $(call inet_module,cc/cc_cubic,$(CC_CUBIC_OBJS),misc/cc cc/cc_newreno))
 $(eval $(call inet_module,strmod/timod,$(TIMOD_OBJS)))
 $(eval $(call inet_module,drv/vioif,$(VIOIF_OBJS),misc/virtio misc/mac))
 $(eval $(call inet_module,mac/mac_ether,$(MAC_ETHER_OBJS),misc/mac))
+
+USB_SOURCE_DIRS := $(addprefix $(USB)/,hcd/xhci usba hubd usb_mid usb_ia \
+	clients/hid clients/hidparser clients/usbkbm)
+$(foreach dir,$(USB_SOURCE_DIRS),$(eval $(call compile_module_objects,usb,$(dir))))
+$(eval $(call gate_subdir_module,usb,misc/usba,$(USBA_OBJS)))
+$(eval $(call gate_subdir_module,usb,misc/hidparser,$(HIDPARSER_OBJS),misc/usba))
+$(eval $(call gate_subdir_module,usb,drv/xhci,$(XHCI_OBJS),misc/usba))
+$(eval $(call gate_subdir_module,usb,drv/hubd,$(HUBD_OBJS),misc/usba))
+$(eval $(call gate_subdir_module,usb,drv/usb_mid,$(USB_MID_OBJS),misc/usba))
+$(eval $(call gate_subdir_module,usb,drv/usb_ia,$(USB_IA_OBJS),misc/usba))
+$(eval $(call gate_subdir_module,usb,drv/hid,$(HID_OBJS),misc/usba misc/hidparser dacf/consconfig_dacf))
+$(eval $(call gate_subdir_module,usb,strmod/usbkbm,$(USBKBM_OBJS),misc/usba misc/kbtrans misc/hidparser))
+$(USB_OBJECTS): | $(PRIV_CONST) $(PRIV_NAMES)
+$(OUT)/kernel/drv/xhci.conf: $(USB)/hcd/xhci/xhci.conf
+	mkdir -p $(@D)
+	cp $< $@
+-include $(USB_OBJECTS:.o=.d)
 
 $(addprefix $(OUT)/inet/,$(INET_OBJECTS)): CPPFLAGS += -I$(UTS)/common/io/bpf
 $(addprefix $(OUT)/inet/,$(INET_OBJECTS)): | $(PRIV_CONST) $(PRIV_NAMES) $(RPC_SZTYPES)

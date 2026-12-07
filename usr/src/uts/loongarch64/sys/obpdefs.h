@@ -10,5 +10,6 @@ typedef phandle_t pnode_t;
 #define	OBP_MAXDRVNAME	32
 #define	OBP_MAXPROPNAME	32
 #define	OBP_NAME	"name"
+#define	OBP_DEVICETYPE	"device_type"
 
 #endif

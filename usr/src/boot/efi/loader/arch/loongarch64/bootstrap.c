@@ -2,6 +2,7 @@
 #undef	__unused
 #include <efi.h>
 #include <Guid/Acpi.h>
+#include <Protocol/GraphicsOutput.h>
 #include <Protocol/LoadedImage.h>
 #include <Protocol/SimpleFileSystem.h>
 #include <sys/la_boot.h>
@@ -253,8 +254,8 @@ load_kernel(EFI_BOOT_SERVICES *bs, VOID *file, UINTN size,
 
 	*info = (struct la_boot_info *)(UINTN)(pa + limit);
 	(*info)->bi_magic = LA_BOOT_MAGIC;
-	(*info)->bi_version = LA_BOOT_VERSION;
-	(*info)->bi_size = sizeof (**info);
+	(*info)->bi_version = LA_BOOT_VERSION_LEGACY;
+	(*info)->bi_size = __builtin_offsetof(struct la_boot_info, bi_framebuffer);
 	(*info)->bi_kernel_pa = pa;
 	(*info)->bi_kernel_size = alloc_size;
 	(*info)->bi_symtab_size = sym->sh_size;
@@ -280,6 +281,86 @@ rsdp_address(const EFI_SYSTEM_TABLE *st)
 			return ((UINTN)table->VendorTable);
 	}
 	return (0);
+}
+
+static void
+get_gop_framebuffer(EFI_GRAPHICS_OUTPUT_PROTOCOL *gop, struct efi_fb *fb)
+{
+	EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE *mode;
+	EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *info;
+	uint32_t red, blue;
+
+	mode = gop->Mode;
+	if (mode == NULL || mode->Info == NULL ||
+	    mode->SizeOfInfo < sizeof (*info))
+		return;
+	info = mode->Info;
+	switch (info->PixelFormat) {
+	case PixelRedGreenBlueReserved8BitPerColor:
+		red = 0xff;
+		blue = 0xff0000;
+		break;
+	case PixelBlueGreenRedReserved8BitPerColor:
+		red = 0xff0000;
+		blue = 0xff;
+		break;
+	case PixelBitMask:
+		red = info->PixelInformation.RedMask;
+		blue = info->PixelInformation.BlueMask;
+		if (info->PixelInformation.GreenMask != 0xff00 ||
+		    info->PixelInformation.ReservedMask != 0xff000000 ||
+		    !((red == 0xff && blue == 0xff0000) ||
+		    (red == 0xff0000 && blue == 0xff)))
+			return;
+		break;
+	default:
+		return;
+	}
+	if (mode->FrameBufferBase == 0 || (mode->FrameBufferBase & 3) != 0 ||
+	    mode->FrameBufferSize == 0 || mode->FrameBufferSize >
+	    MAX_UINT64 - mode->FrameBufferBase ||
+	    info->HorizontalResolution == 0 ||
+	    info->HorizontalResolution > MAX_UINT16 ||
+	    info->VerticalResolution == 0 || info->VerticalResolution > MAX_UINT16 ||
+	    info->PixelsPerScanLine < info->HorizontalResolution ||
+	    info->PixelsPerScanLine > MAX_UINT32 / 4 ||
+	    (uint64_t)info->PixelsPerScanLine * 4 * info->VerticalResolution >
+	    mode->FrameBufferSize)
+		return;
+	*fb = (struct efi_fb){
+		.fb_addr = mode->FrameBufferBase,
+		.fb_size = mode->FrameBufferSize,
+		.fb_height = info->VerticalResolution,
+		.fb_width = info->HorizontalResolution,
+		.fb_stride = info->PixelsPerScanLine,
+		.fb_mask_red = red,
+		.fb_mask_green = 0xff00,
+		.fb_mask_blue = blue,
+		.fb_mask_reserved = 0xff000000,
+	};
+}
+
+static void
+get_framebuffer(const EFI_SYSTEM_TABLE *st, struct efi_fb *fb)
+{
+	EFI_GUID guid = EFI_GRAPHICS_OUTPUT_PROTOCOL_GUID;
+	EFI_BOOT_SERVICES *bs = st->BootServices;
+	EFI_GRAPHICS_OUTPUT_PROTOCOL *gop;
+	EFI_HANDLE *handles;
+	UINTN count;
+
+	if (!EFI_ERROR(bs->HandleProtocol(st->ConsoleOutHandle, &guid,
+	    (VOID **)&gop)))
+		get_gop_framebuffer(gop, fb);
+	if (fb->fb_addr != 0 || EFI_ERROR(bs->LocateHandleBuffer(ByProtocol,
+	    &guid, NULL, &count, &handles)))
+		return;
+	for (UINTN index = 0; index < count && fb->fb_addr == 0; index++) {
+		if (!EFI_ERROR(bs->HandleProtocol(handles[index], &guid,
+		    (VOID **)&gop)))
+			get_gop_framebuffer(gop, fb);
+	}
+	bs->FreePool(handles);
 }
 
 static EFI_STATUS
@@ -361,6 +442,11 @@ efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
 	}
 
 	info->bi_rsdp_pa = rsdp_address(st);
+	get_framebuffer(st, &info->bi_framebuffer);
+	if (info->bi_framebuffer.fb_addr != 0) {
+		info->bi_version = LA_BOOT_VERSION;
+		info->bi_size = sizeof (*info);
+	}
 	status = load_boot_archive(bs, image, info);
 	if (EFI_ERROR(status)) {
 		bs->FreePages(info->bi_kernel_pa, info->bi_kernel_size >> LA_PAGE_SHIFT);

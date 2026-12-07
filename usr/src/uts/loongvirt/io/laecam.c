@@ -136,6 +136,17 @@ laecam_ctl(dev_info_t *dip, dev_info_t *child, ddi_ctl_enum_t op,
 		ddi_set_name_addr(arg, NULL);
 		impl_rem_dev_props(arg);
 		return (DDI_SUCCESS);
+	case DDI_CTLOPS_REGSIZE: {
+		uint64_t size;
+
+		if (child == NULL || !laecam_reg(child, *(int *)arg, &reg))
+			return (DDI_FAILURE);
+		size = (uint64_t)reg.pci_size_hi << 32 | reg.pci_size_low;
+		if (size > OFF_MAX)
+			return (DDI_FAILURE);
+		*(off_t *)result = (off_t)size;
+		return (DDI_SUCCESS);
+	}
 	default:
 		return (ddi_ctlops(dip, child, op, arg, result));
 	}

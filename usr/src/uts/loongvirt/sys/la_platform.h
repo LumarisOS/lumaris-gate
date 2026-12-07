@@ -23,6 +23,7 @@
 
 extern __attribute__((visibility("hidden"))) memlist_t *la_phys_avail;
 extern __attribute__((visibility("hidden"))) uint64_t la_avail_pages;
+extern __attribute__((visibility("hidden"))) struct efi_fb la_framebuffer;
 extern __attribute__((visibility("hidden"))) char la_boot_stack[];
 extern __attribute__((visibility("hidden"))) char la_boot_stack_top[];
 

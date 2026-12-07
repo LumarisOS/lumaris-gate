@@ -11,8 +11,11 @@
 #include <sys/cmn_err.h>
 #if defined(LA_GATE_MAIN_PROBE)
 #include <sys/la_ddi.h>
+#include <sys/boot_console.h>
 #include <sys/consdev.h>
+#include <sys/framebuffer.h>
 #include <sys/sunddi.h>
+#include "boot_console_impl.h"
 #endif
 #include <sys/cpuvar.h>
 #include <sys/disp.h>
@@ -87,6 +90,8 @@ int vac;
 static boolean_t prom_kernel_io;
 static void (*prom_pre_out)(void);
 static void (*prom_post_out)(void);
+static bcons_dev_t la_boot_screen;
+fb_info_t fb_info;
 
 void
 prom_io_use_kernel(void)
@@ -110,6 +115,15 @@ uart_char(char ch)
 	while ((uart[UART_LSR] & UART_LSR_THRE) == 0)
 		;
 	uart[0] = ch;
+#if defined(LA_GATE_MAIN_PROBE)
+	if (la_boot_screen.bd_putchar != NULL &&
+	    (!prom_kernel_io || consmode != CONS_KFB)) {
+		if (ch == '\r')
+			la_boot_screen.bd_setpos(fb_info.cursor.pos.y, 0);
+		else if (ch == '\n' || (uchar_t)ch >= ' ')
+			la_boot_screen.bd_putchar((uchar_t)ch);
+	}
+#endif
 }
 
 static void
@@ -1283,8 +1297,12 @@ la_startup(const struct la_boot_info *info)
 
 	boot_puts("Lumaris: loongarch64 unix startup\n");
 	kernel_pa = la_direct_pa(__text_start) - LA_PAGE_SIZE;
-	if (info->bi_magic != LA_BOOT_MAGIC || info->bi_version != LA_BOOT_VERSION ||
-	    info->bi_size != sizeof (*info) || info->bi_kernel_pa != kernel_pa ||
+	if (info->bi_magic != LA_BOOT_MAGIC ||
+	    !((info->bi_version == LA_BOOT_VERSION &&
+	    info->bi_size == sizeof (*info)) ||
+	    (info->bi_version == LA_BOOT_VERSION_LEGACY &&
+	    info->bi_size == offsetof(struct la_boot_info, bi_framebuffer))) ||
+	    info->bi_kernel_pa != kernel_pa ||
 	    la_direct_pa(info) != la_direct_pa(__data_end) ||
 	    boot_data != LA_BOOT_MAGIC ||
 	    break_seen != 0 || timer_seen != 0 || unmapped_seen != 0)
@@ -1345,6 +1363,14 @@ la_kernel_startup(struct regs *rp)
 	if ((uintptr_t)la_kernel_startup < LA_KERNEL_BASE || stack < LA_KERNEL_BASE ||
 	    la_csr_read(LA_CSR_EENTRY) < LA_KERNEL_BASE)
 		la_boot_fail("kernel did not switch to PGDH");
+#if defined(LA_GATE_MAIN_PROBE)
+	if (la_framebuffer.fb_addr != 0 &&
+	    boot_fb_configure(&la_framebuffer, &la_boot_screen)) {
+		fb_info.fg_color = CONS_COLOR;
+		boot_fb_init_mapped((uint8_t *)(uintptr_t)(LA_DMW_UNCACHED |
+		    la_framebuffer.fb_addr), B_TRUE);
+	}
+#endif
 	boot_puts("Lumaris: high-half kernel entry OK\n");
 	la_mlsetup(rp);
 	boot_puts("Lumaris: boot CPU, t0, p0 and lwp0 bound OK\n");

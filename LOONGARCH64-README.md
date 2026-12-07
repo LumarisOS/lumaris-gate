@@ -70,6 +70,33 @@ or a built direct dependency. At boot, the runtime module loader reads
 the modules from the archive and then from the mounted root. The LoongArch
 `procfs` build excludes legacy ioctls and old pagedata reads.
 
+### USB keyboard console
+
+Build `gate-modules` and `gate-main-link` together and install the matching
+kernel and modules into the ESP and boot archive. The minimal image builder
+supplies the HID rules in `/etc/dacf.conf` when that file is missing.
+Add the following aliases to `/etc/driver_aliases` in the archive:
+
+```text
+xhci "pci1b36,d"
+hubd "usbif,class9"
+usb_mid "usb,device"
+usb_ia "usb,ia"
+hid "usbif,class3"
+```
+
+Assign unused major numbers to `xhci`, `hubd`, `usb_mid`, `usb_ia` and `hid`
+in `/etc/name_to_major`. To select USB keyboard input when `efifb` attaches,
+include the following line in the archive's `/boot/solaris/bootenv.rc`:
+
+```text
+setprop console 'text'
+```
+
+Run `run-uefi-minimal-qemu` with `--display gtk --gpu ramfb` or
+`--display gtk --gpu bochs`. The runner supplies `qemu-xhci` and `usb-kbd`.
+For the serial smoke test, use `--test` without display or GPU options.
+
 ### Gate test from a VirtIO root disk
 
 For a standalone Lumaris archive and minimal console, see

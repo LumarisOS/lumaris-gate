@@ -8,9 +8,11 @@
 #include <sys/ddi_impldefs.h>
 #include <sys/ddi_implfuncs.h>
 #include <sys/ddi_intr_impl.h>
+#include <sys/framebuffer.h>
 #include <sys/kmem.h>
 #include <sys/la_platform.h>
 #include <sys/modctl.h>
+#include <sys/obpdefs.h>
 #include <sys/ontrap.h>
 #include <sys/param.h>
 #include <sys/promif.h>
@@ -408,11 +410,11 @@ impl_ddi_sunbus_initchild(dev_info_t *child)
 }
 
 static void
-publish_zfs_bootenv(dev_info_t *root)
+publish_bootenv(dev_info_t *root, boolean_t zfs_root)
 {
 	static char *const properties[] = {
 		"zfs-bootfs", "zfs-bootpool", "zfs-bootvdev", "zfs-rootdisk-path",
-		"diskdevid"
+		"diskdevid", "console"
 	};
 	static const char whitespace[] = " \t\r";
 	const size_t capacity = 16 * 1024;
@@ -427,7 +429,7 @@ publish_zfs_bootenv(dev_info_t *root)
 	size = BRD_READ(bfs_ops, fd, contents, capacity);
 	(void) BRD_CLOSE(bfs_ops, fd);
 	if (size < 0 || (size_t)size == capacity)
-		panic("cannot read ZFS boot properties from bootenv.rc");
+		panic("cannot read boot properties from bootenv.rc");
 	contents[size] = '\0';
 	cursor = contents;
 	while ((line = strsep(&cursor, "\n")) != NULL) {
@@ -442,6 +444,8 @@ publish_zfs_bootenv(dev_info_t *root)
 		for (size_t index = 0; index < ARRAY_SIZE(properties); index++) {
 			if (strcmp(name, properties[index]) != 0)
 				continue;
+			if (!zfs_root && strcmp(name, "console") != 0)
+				break;
 			if (line == NULL)
 				panic("missing boot property value: %s", name);
 			value = line + strspn(line, whitespace);
@@ -490,8 +494,7 @@ impl_setup_ddi(void)
 		    DDI_PROP_SUCCESS)
 			panic("cannot publish boot property: %s", name);
 	}
-	if (strcmp(rootfs.bo_fstype, "zfs") == 0)
-		publish_zfs_bootenv(root);
+	publish_bootenv(root, strcmp(rootfs.bo_fstype, "zfs") == 0);
 
 	if (ddi_name_to_major("asy") != (major_t)-1) {
 		ndi_devi_alloc_sleep(root, "asy", DEVI_SID_NODEID, &uart);
@@ -514,6 +517,15 @@ impl_setup_ddi(void)
 		    "laecam") != DDI_PROP_SUCCESS ||
 		    ndi_devi_bind_driver(pci, 0) != NDI_SUCCESS)
 			panic("cannot bind the loongvirt PCI host bridge");
+	}
+	if (fb_info.paddr != 0 && ddi_name_to_major("efifb") != (major_t)-1) {
+		dev_info_t *display;
+
+		ndi_devi_alloc_sleep(root, "efifb", DEVI_SID_NODEID, &display);
+		if (ndi_prop_update_string(DDI_DEV_T_NONE, display, OBP_DEVICETYPE,
+		    "display") != DDI_PROP_SUCCESS ||
+		    ndi_devi_bind_driver(display, 0) != NDI_SUCCESS)
+			(void) ndi_devi_free(display);
 	}
 
 	if (!la_boot_archive_range(&range.phys, &range.size))

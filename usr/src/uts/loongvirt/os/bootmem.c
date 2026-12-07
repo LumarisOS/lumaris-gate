@@ -13,11 +13,13 @@ static struct la_boot_range {
 	memlist_t lbr_installed;
 	bool lbr_available;
 } la_boot_ranges[LA_BOOT_MAX_DESCRIPTORS];
+static memlist_t la_framebuffer_split;
 static bool la_bootmem_sealed;
 
 memlist_t *la_phys_avail;
 memlist_t *phys_install;
 uint64_t la_avail_pages;
+struct efi_fb la_framebuffer;
 
 static bool
 la_efi_ram(uint32_t type)
@@ -38,6 +40,51 @@ la_boot_overlaps(uint64_t base, uint64_t size, uint64_t other, uint64_t len)
 	return (base < other + len && other < base + size);
 }
 
+static bool
+la_framebuffer_valid(const struct efi_fb *fb, uint64_t limit)
+{
+	return (fb->fb_addr != 0 && fb->fb_addr % sizeof (uint32_t) == 0 &&
+	    la_boot_span_valid(fb->fb_addr, fb->fb_size, limit) &&
+	    fb->fb_width >= 16 && fb->fb_width <= UINT16_MAX &&
+	    fb->fb_height >= 32 && fb->fb_height <= UINT16_MAX &&
+	    fb->fb_stride >= fb->fb_width &&
+	    (uint64_t)fb->fb_stride * 4 * fb->fb_height <= fb->fb_size &&
+	    fb->fb_size <= UINT32_MAX && fb->fb_mask_reserved == 0xff000000 &&
+	    fb->fb_mask_green == 0xff00 &&
+	    ((fb->fb_mask_red == 0xff && fb->fb_mask_blue == 0xff0000) ||
+	    (fb->fb_mask_red == 0xff0000 && fb->fb_mask_blue == 0xff)));
+}
+
+static void
+la_reserve_framebuffer(uint64_t start, uint64_t end, memlist_t **available)
+{
+	for (memlist_t *node = *available; node != NULL; ) {
+		memlist_t *next = node->ml_next;
+		uint64_t low = MAX(start, node->ml_address);
+		uint64_t high = MIN(end, node->ml_address + node->ml_size);
+
+		if (low < high) {
+			uint64_t node_end = node->ml_address + node->ml_size;
+
+			la_avail_pages -= (high - low) / LA_PAGE_SIZE;
+			if (low == node->ml_address && high == node_end) {
+				memlist_del(node, available);
+			} else if (low == node->ml_address) {
+				node->ml_address = high;
+				node->ml_size = node_end - high;
+			} else {
+				node->ml_size = low - node->ml_address;
+				if (high < node_end) {
+					la_framebuffer_split.ml_address = high;
+					la_framebuffer_split.ml_size = node_end - high;
+					memlist_insert(&la_framebuffer_split, available);
+				}
+			}
+		}
+		node = next;
+	}
+}
+
 void
 la_bootmem_init(const struct la_boot_info *info, uint64_t pa_limit)
 {
@@ -50,7 +97,9 @@ la_bootmem_init(const struct la_boot_info *info, uint64_t pa_limit)
 	const uint64_t archive_pa = info->bi_archive_pa;
 	const uint64_t archive_size = info->bi_archive_size;
 	uint64_t archive_span = 0;
+	uint64_t fb_start = 0, fb_end = 0;
 	bool archive_reserved = false;
+	bool fb_valid = false;
 	memlist_t *descriptors = NULL;
 	memlist_t *node;
 	size_t count;
@@ -76,6 +125,19 @@ la_bootmem_init(const struct la_boot_info *info, uint64_t pa_limit)
 		    (rsdp != 0 && la_boot_overlaps(archive_pa, archive_span, rsdp, 1)))
 			la_boot_fail("boot archive overlaps other boot data");
 	}
+	if (info->bi_version == LA_BOOT_VERSION &&
+	    la_framebuffer_valid(&info->bi_framebuffer, pa_limit)) {
+		const struct efi_fb *fb = &info->bi_framebuffer;
+		fb_start = P2ALIGN(fb->fb_addr, LA_PAGE_SIZE);
+		fb_end = P2ROUNDUP(fb->fb_addr + fb->fb_size, LA_PAGE_SIZE);
+		fb_valid = !la_boot_overlaps(fb_start, fb_end - fb_start,
+		    kernel_pa, kernel_size) &&
+		    !la_boot_overlaps(fb_start, fb_end - fb_start, map_pa, map_size) &&
+		    (archive_span == 0 || !la_boot_overlaps(fb_start,
+		    fb_end - fb_start, archive_pa, archive_span)) &&
+		    (rsdp == 0 || !la_boot_overlaps(fb_start, fb_end - fb_start,
+		    rsdp, 1));
+	}
 
 	count = map_size / stride;
 	for (size_t index = 0; index < count; index++) {
@@ -94,6 +156,16 @@ la_bootmem_init(const struct la_boot_info *info, uint64_t pa_limit)
 
 		range->lbr_available = desc->md_type == LA_EFI_CONVENTIONAL_MEMORY &&
 		    (desc->md_attributes & LA_EFI_MEMORY_RUNTIME) == 0;
+		if (fb_valid && la_boot_overlaps(addr, size, fb_start,
+		    fb_end - fb_start) &&
+		    ((desc->md_attributes & LA_EFI_MEMORY_RUNTIME) != 0 ||
+		    (desc->md_type != LA_EFI_LOADER_DATA &&
+		    desc->md_type != LA_EFI_BOOT_SERVICES_DATA &&
+		    desc->md_type != LA_EFI_CONVENTIONAL_MEMORY &&
+		    desc->md_type != LA_EFI_MEMORY_MAPPED_IO &&
+		    !(desc->md_type == LA_EFI_RESERVED_MEMORY &&
+		    addr <= fb_start && fb_end <= addr + size))))
+			fb_valid = false;
 		if (range->lbr_available &&
 		    (la_boot_overlaps(addr, size, kernel_pa, kernel_size) ||
 		    la_boot_overlaps(addr, size, map_pa, map_size) ||
@@ -145,6 +217,10 @@ la_bootmem_init(const struct la_boot_info *info, uint64_t pa_limit)
 			la_avail_pages += node->ml_size / LA_PAGE_SIZE;
 		}
 		node = next;
+	}
+	if (fb_valid) {
+		la_reserve_framebuffer(fb_start, fb_end, &descriptors);
+		la_framebuffer = info->bi_framebuffer;
 	}
 	la_phys_avail = descriptors;
 	if (la_phys_avail == NULL)
