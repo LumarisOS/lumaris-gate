@@ -724,8 +724,6 @@ kb8042_open(queue_t *qp, dev_t *devp, int flag, int sflag, cred_t *credp)
 	kb8042->w_dev = *devp;
 	qp->q_ptr = (caddr_t)kb8042;
 	WR(qp)->q_ptr = qp->q_ptr;
-	if (!kb8042->w_qp)
-		kb8042->w_qp = qp;
 
 	ASSERT(kb8042->ops >= 0);
 	kb8042->ops++;
@@ -763,6 +761,12 @@ kb8042_open(queue_t *qp, dev_t *devp, int flag, int sflag, cred_t *credp)
 
 out:
 	mutex_enter(&kb8042->w_hw_mutex);
+	if (err == 0 && kb8042->w_qp == NULL)
+		kb8042->w_qp = qp;
+	if (err != 0) {
+		WR(qp)->q_ptr = NULL;
+		qp->q_ptr = NULL;
+	}
 	ASSERT(kb8042->ops > 0);
 	kb8042->ops--;
 	if (kb8042->ops == 0)
@@ -794,12 +798,11 @@ kb8042_close(queue_t *qp, int flag, cred_t *credp)
 
 	ASSERT(kb8042->ops >= 0);
 	kb8042->ops++;
+	kb8042->w_qp = NULL;
 	mutex_exit(&kb8042->w_hw_mutex);
 
-	(void) kbtrans_streams_fini(kb8042->hw_kbtrans);
-
-	kb8042->w_qp = (queue_t *)NULL;
 	qprocsoff(qp);
+	(void) kbtrans_streams_fini(kb8042->hw_kbtrans);
 
 	mutex_enter(&kb8042->w_hw_mutex);
 	ASSERT(kb8042->ops > 0);
@@ -1198,7 +1201,11 @@ kb8042_intr(caddr_t arg)
 		if ((mp = allocb(sizeof (scancode), BPRI_HI)) == NULL)
 			return (rc);
 		*mp->b_wptr++ = scancode;
-		if (putq(RD(kb8042->w_qp), mp) == 0)
+		mutex_enter(&kb8042->w_hw_mutex);
+		if (kb8042->w_qp != NULL && putq(kb8042->w_qp, mp) != 0)
+			mp = NULL;
+		mutex_exit(&kb8042->w_hw_mutex);
+		if (mp != NULL)
 			freemsg(mp);
 	}
 

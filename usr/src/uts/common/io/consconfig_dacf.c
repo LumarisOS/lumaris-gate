@@ -948,8 +948,31 @@ cons_build_upper_layer(cons_state_t *sp)
 }
 
 static void
+consconfig_load_usb_driver(const char *name, boolean_t configure_bus)
+{
+	major_t major = ddi_name_to_major(name);
+
+	if (major == DDI_MAJOR_T_NONE)
+		return;
+
+	if (configure_bus) {
+		(void) ndi_devi_config_driver(ddi_root_node(),
+		    NDI_CONFIG | NDI_NO_EVENT, major);
+	}
+	(void) ddi_hold_installed_driver(major);
+}
+
+static void
 consconfig_load_drivers(cons_state_t *sp)
 {
+	boolean_t configure_bus = B_FALSE;
+
+#if defined(__aarch64__)
+	if (sp->cons_stdin_is_kbd &&
+	    i_ddi_attach_hw_nodes("ecam") == DDI_SUCCESS)
+		configure_bus = B_TRUE;
+#endif
+
 	/*
 	 * Calling ddi_pathname_to_dev_t may cause the USB Host Controller
 	 * drivers to be loaded. Here we make sure that EHCI is loaded
@@ -972,10 +995,10 @@ consconfig_load_drivers(cons_state_t *sp)
 	 * between the xhci controller and the ehci controller. To avoid those
 	 * same disconnects, we load xhci before ehci.
 	 */
-	(void) ddi_hold_installed_driver(ddi_name_to_major("xhci"));
-	(void) ddi_hold_installed_driver(ddi_name_to_major("ehci"));
-	(void) ddi_hold_installed_driver(ddi_name_to_major("uhci"));
-	(void) ddi_hold_installed_driver(ddi_name_to_major("ohci"));
+	consconfig_load_usb_driver("xhci", configure_bus);
+	consconfig_load_usb_driver("ehci", configure_bus);
+	consconfig_load_usb_driver("uhci", configure_bus);
+	consconfig_load_usb_driver("ohci", configure_bus);
 
 	/*
 	 * The attaching of the drivers will cause the creation of the
@@ -1412,8 +1435,13 @@ consconfig_init_input(cons_state_t *sp)
 			int		rval;
 			int		stdin_muxid;
 
-			consconfig_prepare_dev(new_lh,
-			    "kb", TR_CANNOT, sp->cons_input_type, CONS_KBD);
+			if (plat_support_serial_kbd_and_ms()) {
+				consconfig_prepare_dev(new_lh, "kb", TR_CANNOT,
+				    sp->cons_input_type, CONS_KBD);
+			} else {
+				(void) ldi_ioctl(new_lh, I_FLUSH, (intptr_t)FLUSHRW,
+				    FKIOCTL, kcred, &rval);
+			}
 
 			/* Re-set baud rate */
 			(void) ldi_ioctl(new_lh, TCGETS, (intptr_t)&termios,
@@ -1534,6 +1562,16 @@ dynamic_console_config(void)
 	 * streams if the pathnames are valid.
 	 */
 	consconfig_load_drivers(consconfig_sp);
+#if defined(__riscv)
+	mutex_enter(&consconfig_sp->cons_lock);
+	if (consconfig_sp->cons_stdin_is_kbd && diagdev != NODEV &&
+	    consconfig_find_dev(consconfig_sp, kbddev) == NULL) {
+		consconfig_sp->cons_stdin_is_kbd = B_FALSE;
+		consconfig_sp->cons_stdin_path = consconfig_sp->cons_diag_path;
+		stdindev = diagdev;
+	}
+	mutex_exit(&consconfig_sp->cons_lock);
+#endif
 	consconfig_sp->cons_input_type = cons_get_input_type(consconfig_sp);
 
 	rwsconsvp = consconfig_sp->cons_wc_vp;
