@@ -45,6 +45,7 @@ extern "C" {
 extern time_t ggmtl(void);
 extern void sgmtl(time_t);
 extern void rtcsync(void);
+extern void riscv_tod_init(void);
 
 extern void unlock_hres_lock(void);
 extern void hres_tick(void);

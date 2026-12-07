@@ -925,6 +925,8 @@ startup_end(void)
 	if (tod_module_name != NULL) {
 		PRM_POINT("load_tod_module()");
 		load_tod_module(tod_module_name);
+	} else {
+		riscv_tod_init();
 	}
 
 	/*
