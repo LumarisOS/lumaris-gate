@@ -55,6 +55,9 @@ the kernel, whose link steps use the Gate link-editor directly. For Gate
 userland components that link through the GCC driver, configure GCC with
 `--without-gnu-ld --with-ld=/path/to/onbld/bin/amd64/ld`. A generic GNU
 link-editor does not implement all Gate link options, such as `-Bdirect`.
+The `dboot` subdirectory under `uts/armv8` uses GNU linker options. Set
+`GLD` to the Solaris AArch64 GNU linker if the GCC driver's `ld` points
+to the Gate link-editor.
 
 With the toolchain ready, build and install the kernel, modules and loader
 into the proto area.
@@ -69,6 +72,9 @@ modules in `kernel`, `platform` and `usr/kernel`, and
 `proto/root_aarch64/boot/loader64.efi`.
 
 ### QEMU with illumos UEFI
+
+For a standalone Lumaris kernel and minimal console, see
+[Standalone Lumaris UEFI boot](UEFI-MINIMAL.md).
 
 Build the AArch64 `ArmVirtPkg/ArmVirtQemu.dsc` platform from
 [`illumos/uefi-edk2`][uefi] with the `RELEASE` target, and use its

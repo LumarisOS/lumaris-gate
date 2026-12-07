@@ -1,8 +1,10 @@
 # Lumaris RISC-V on QEMU
 
-The RV64 port boots on QEMU `virt` using the [illumos EDK II fork](https://github.com/illumos/uefi-edk2)
-at `0a720ddaf5f0f95b1ebcfcc554bbb82428b2fea2`. The firmware files
-`RISCV_VIRT_CODE.fd` and `RISCV_VIRT_VARS.fd` come from the release build of
+The RV64 port boots on QEMU `virt` with EDK II. The distribution's upstream
+EDK II 2025.11 `RISCV_VIRT_CODE.fd` and `RISCV_VIRT_VARS.fd` booted the Gate
+kernel with four CPUs in QEMU 10.2.1. The [illumos EDK II fork](https://github.com/illumos/uefi-edk2)
+at `0a720ddaf5f0f95b1ebcfcc554bbb82428b2fea2` is the build workspace for the
+Lumaris EFI application. It can also build the firmware from
 `OvmfPkg/RiscVVirt/RiscVVirtQemu.dsc` for `RISCV64`.
 
 ## Build Environment
@@ -19,7 +21,7 @@ absolute paths and `output` already created, run:
 
 ```sh
 usr/src/tools/scripts/build-riscv64-kernel "$reference" "$proto" \
-    "$output/kernel" ip ipsecah ipsecesp objfs FX FX_DPTBL IA
+    "$output/kernel" ip arp ipsecah ipsecesp objfs FX FX_DPTBL IA
 usr/src/tools/scripts/build-riscv64-reference-libc "$reference" "$proto" \
     "$output/libc"
 usr/src/tools/scripts/build-riscv64-reference-fs-tools "$reference" "$proto" \
@@ -82,8 +84,10 @@ Include the driver configuration files as well as the binaries. In particular,
 `consms.conf` and `iwscn.conf` are needed to attach the corresponding pseudo
 devices. The early console also needs `misc/consconfig` and its
 `dacf/consconfig_dacf` dependency.
-Install the rebuilt IP modules
-under both `/kernel/drv` and `/kernel/strmod`, `objfs` under `/kernel/fs`,
+Install the rebuilt `ip` and `arp` modules under both `/kernel/drv` and
+`/kernel/strmod` and install `uts/common/inet/arp/arp.conf` from the reference
+Gate under `/kernel/drv`. The early STREAMS setup opens both drivers.
+Install `objfs` under `/kernel/fs`
 and the scheduling modules under `/usr/kernel/sched`. Use the rebuilt `objfs`
 in both the boot archive and the root image so `/system/object` exposes
 module CTF with the kernel's current module layout. Install the rebuilt libc in the
@@ -128,6 +132,8 @@ created its root archive, use an EFI image containing only the two loaders and
 reboot.
 
 The root image contains a Solaris root GPT partition and a ZFS boot dataset.
+For a standalone Lumaris HSFS image and minimal console, see
+[Standalone Lumaris UEFI boot](UEFI-MINIMAL.md).
 
 ```sh
 usr/src/tools/scripts/run-riscv64-qemu --persistent \
@@ -140,6 +146,22 @@ can spend several minutes importing SMF manifests, then reboot after updating
 the archive cache on the root disk. Once the root image is initialized, omit
 `--persistent` for a snapshot run. To check the boot after logging in on the
 serial console, run `uname -p`, `psrinfo`, `mount -p` and `svcs -xv`.
+
+For a login image with the installed SMF console service and an ordinary
+password-protected ksh93 account, run the serial login regression on a
+disposable writable copy of the root disk:
+
+```sh
+QEMU_ROOT_DISK="$fixture/root.img" QEMU_ROOT_WRITABLE=1 QEMU_CPUS=4 \
+    usr/src/tools/scripts/test-loongarch64-login --arch riscv64 \
+    --user logincheck --uid 101 --release 5.11 --version "$LUMARIS_VERSION" \
+    "$fixture/esp.fat" RISCV_VIRT_CODE.fd RISCV_VIRT_VARS.fd
+```
+
+Build the kernel with the same `LUMARIS_VERSION` as x86-64 to match its
+`uname -v`. A four-CPU OpenIndiana GCC 15 probe confirmed `SunOS`, `5.11`
+and the shared build version. The machine, platform and processor fields
+are `riscv64`, `SUNW,virt` and `riscv64`.
 
 The reference-container QEMU validation used the reference RV64 userland,
 the Lumaris kernel and the illumos EDK II firmware. It covered serial login,

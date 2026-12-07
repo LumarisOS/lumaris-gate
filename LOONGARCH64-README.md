@@ -7,9 +7,10 @@ The Gate kernel loads startup modules and launches a PLV3 PID 1 test
 program from an HSFS, UFS, or ZFS root. HSFS can use the EFI archive
 as a ramdisk. VirtIO disks can supply HSFS, UFS, or a ZFS boot dataset.
 The test covers native system calls, ELF interpreter entry, serial
-console input and output, and cross-process Doors RPC. Production
-userland and authenticated login remain pending. The bootstrap also tests
-secondary CPU wakeup and remote IPIs. Gate scheduling currently runs on CPU0.
+console input and output, and cross-process Doors RPC. The bootstrap also
+tests secondary CPU wakeup and remote IPIs. A Gate boot with four QEMU CPUs
+onlined all four CPUs on a writable UFS root. Validation of the installed
+SMF login stack remains pending.
 
 ## Build and Run
 
@@ -61,13 +62,18 @@ make -C usr/src/uts/loongvirt/unix OUT="$out" gate-modules gate-main-link gate-i
 under `$out/kernel`. These include the Gate dispatcher class, VFS and
 pseudo filesystems, ELF execution module, STREAMS console drivers and
 VirtIO block stack, as well as the loadable `sys/doorfs` and `sys/pipe`
-syscall modules.
+syscall modules. The module set also includes the IPv4 and IPv6 STREAMS
+drivers and their configuration files. Copy the entire `$out/kernel` tree
+so the driver, `strmod`, and `socketmod` entries are available at boot.
 Strong imports must be provided by the primary kernel
 or a built direct dependency. At boot, the runtime module loader reads
 the modules from the archive and then from the mounted root. The LoongArch
 `procfs` build excludes legacy ioctls and old pagedata reads.
 
 ### Gate test from a VirtIO root disk
+
+For a standalone Lumaris archive and minimal console, see
+[Standalone Lumaris UEFI boot](UEFI-MINIMAL.md).
 
 With `xorriso` installed, prepare a Rock Ridge boot archive and a separate
 HSFS disk. Run the commands from the Gate source root after building the
@@ -114,6 +120,15 @@ random 18
 sad 19
 sysevent 20
 sysmsg 21
+arp 22
+icmp 23
+icmp6 24
+ip 25
+ip6 26
+tcp 27
+tcp6 28
+udp 29
+udp6 30
 EOF
 cat > "$archive/etc/system" <<'EOF'
 rootfs: hsfs
@@ -481,26 +496,38 @@ including 128-bit `long double`, C++ exception unwinding, and a re-exec with
 It does not test authenticated login, Gate SMP, floating-point traps,
 all dynamic TLS models or thread cancellation.
 
-### Authenticated serial login (pending)
+### Authenticated serial login
 
 On a writable root, boot the real `/sbin/init` with `/etc/inittab`,
 `svc.startd`, `svc.configd` and the `system/console-login` service, so the
 console uses `ttymon` and `/usr/bin/login` with the installed PAM and account
-configuration. Run the QEMU script without `--test-gate` for an interactive
+configuration. A root using `passwd: files` also needs the LoongArch64
+`nss_files.so.1` backend from `usr/src/lib/nsswitch/files` and its dependencies,
+including `libnsl.so.1`, in the runtime linker's default library paths. The
+dynamic linker loads this backend at account lookup time, so checking only
+the ELF dependencies of `login` or `svc.configd` does not verify it.
+Run the QEMU script without `--test-gate` for an interactive
 console. To verify login automatically, use a disposable copy of the
-installed root disk with a password-protected ordinary test account and a
-POSIX shell with a prompt ending in `$ ` in the C locale. For a ZFS root,
-set `QEMU_ROOT_ZFS_DATASET` to the installed boot dataset as well.
+installed root disk with a password-protected ordinary test account and
+ksh93 as its login shell. Install `/etc/ksh.kshrc` and `/usr/bin/hostname`,
+configure a hostname, and leave `PS1` unset to use the default
+`user@hostname:path$ ` prompt. `cd` is a shell builtin. The root image must
+provide `/usr/bin/ls` and include `/usr/bin` in the account's `PATH`. For a
+ZFS root, set `QEMU_ROOT_ZFS_DATASET` to the installed boot dataset as well.
 
 ```sh
-QEMU_ROOT_DISK="$fixture/root.img" QEMU_ROOT_WRITABLE=1 \
+QEMU_ROOT_DISK="$fixture/root.img" QEMU_ROOT_WRITABLE=1 QEMU_CPUS=4 \
     usr/src/tools/scripts/test-loongarch64-login --user logincheck --uid 101 \
+    --release 5.11 --version "$LUMARIS_VERSION" \
     "$fixture/gate-esp.img" "$firmware/QEMU_EFI.fd" "$firmware/QEMU_VARS.fd"
 ```
 
 The test prompts for the guest password. For unattended use, supply
 `--password-file` with a private one-line password file. The test checks
 that PAM rejects an incorrect password, confirms the UID and account name
-after a successful login, verifies `SunOS` and `loongarch64` with `uname`,
-checks that the SMF console login service is online, and runs `psrinfo`,
-`mount -p` and `svcs -xv`. It also waits for the login prompt after logout.
+after a successful login, verifies the prompt, exercises `cd` and `ls`, and
+checks the `uname` fields. Set `LUMARIS_VERSION` to the value used for the
+matching x86-64 build. The machine, platform and processor values are
+`loongvirt`, `loongvirt` and `loongarch64`. The test checks that the SMF
+console login service is online, runs `psrinfo`, `mount -p` and `svcs -xv`,
+and waits for the login prompt after logout.
