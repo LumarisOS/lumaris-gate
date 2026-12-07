@@ -19,6 +19,7 @@
 #include <sys/efi.h>
 #include <sys/memlist.h>
 #include <sys/memlist_impl.h>
+#include <sys/sysmacros.h>
 #include <sys/bootinfo.h>
 #include <sys/framebuffer.h>
 #include <sys/efifb.h>
@@ -92,6 +93,21 @@ int pagesize = MMU_PAGESIZE;
  *   reported as unaccepted in the memory map. Unreported physical
  *   address ranges must be treated as not-present memory.
  */
+static void
+exclude_framebuffer(struct memlist **list, uint64_t base, uint64_t end)
+{
+	for (struct memlist *span = *list; span != NULL; ) {
+		struct memlist *next = span->ml_next;
+		uint64_t start = MAX(base, span->ml_address);
+		uint64_t limit = MIN(end, span->ml_address + span->ml_size);
+
+		if (start < limit && memlist_delete_span(start, limit - start,
+		    list) != MEML_SPANOP_OK)
+			panic("cannot reserve EFI framebuffer memory\n");
+		span = next;
+	}
+}
+
 void
 init_physmem(void)
 {
@@ -247,10 +263,14 @@ init_physmem(void)
 		if (bfb->framebuffer != 0) {
 			struct efi_fb *fb = (struct efi_fb *)bfb->framebuffer;
 			addr = RNDDN(fb->fb_addr, MMU_PAGESIZE);
-			size = RNDUP(
-			    fb->fb_addr + fb->fb_size, MMU_PAGESIZE) - addr;
-			if (!memlist_find(pldriolistp, addr))
-				memlist_add_span(addr, size, &pldriolistp);
+			uint64_t end = RNDUP(fb->fb_addr + fb->fb_size,
+			    MMU_PAGESIZE);
+
+			exclude_framebuffer(&pfreelistp, addr, end);
+			exclude_framebuffer(&pmappablep, addr, end);
+			exclude_framebuffer(&pscratchlistp, addr, end);
+			exclude_framebuffer(&prsvdlistp, addr, end);
+			exclude_framebuffer(&pldriolistp, addr, end);
 		}
 	}
 

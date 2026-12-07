@@ -118,22 +118,73 @@ efifb_mask_from_pixfmt(struct efi_fb *efifb, EFI_GRAPHICS_PIXEL_FORMAT pixfmt,
 	return (result);
 }
 
-static int
-efifb_from_gop(struct efi_fb *efifb, EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE *mode,
-    EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *info)
+static bool
+efifb_rgb_masks_valid(const struct efi_fb *fb)
 {
-	int result;
+	const uint32_t masks[] = {
+		fb->fb_mask_red, fb->fb_mask_green, fb->fb_mask_blue
+	};
+	uint32_t used = fb->fb_mask_reserved;
 
-	efifb->fb_addr = mode->FrameBufferBase;
-	efifb->fb_size = mode->FrameBufferSize;
-	efifb->fb_height = info->VerticalResolution;
-	efifb->fb_width = info->HorizontalResolution;
-	efifb->fb_stride = info->PixelsPerScanLine;
-	result = efifb_mask_from_pixfmt(efifb, info->PixelFormat,
-	    &info->PixelInformation);
-	if (efifb->fb_addr == 0)
-		result = 1;
-	return (result);
+	for (uint_t index = 0; index < sizeof (masks) / sizeof (masks[0]);
+	    index++) {
+		uint32_t mask = masks[index];
+
+		if (mask == 0 || (mask & used) != 0)
+			return (false);
+		used |= mask;
+		mask >>= ffs(mask) - 1;
+		if ((mask & (mask + 1)) != 0)
+			return (false);
+	}
+	return (true);
+}
+
+static bool
+efifb_gop_mode_info(struct efi_fb *fb,
+    EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *info, UINTN size)
+{
+	if (info == NULL || size < sizeof (*info) ||
+	    info->PixelFormat == PixelBltOnly ||
+	    efifb_mask_from_pixfmt(fb, info->PixelFormat,
+	    &info->PixelInformation) != 0 || !efifb_rgb_masks_valid(fb))
+		return (false);
+
+	fb->fb_width = info->HorizontalResolution;
+	fb->fb_height = info->VerticalResolution;
+	fb->fb_stride = info->PixelsPerScanLine;
+	uint_t depth = efifb_color_depth(fb);
+
+	return (fb->fb_width != 0 && fb->fb_width <= UINT16_MAX &&
+	    fb->fb_height != 0 && fb->fb_height <= UINT16_MAX &&
+	    fb->fb_stride >= fb->fb_width &&
+	    (depth == 8 || depth == 16 || depth == 24 || depth == 32));
+}
+
+static int
+efifb_from_active_gop(struct efi_fb *efifb, EFI_GRAPHICS_OUTPUT_PROTOCOL *gop)
+{
+	EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE *mode = gop->Mode;
+	struct efi_fb fb;
+	uint_t depth;
+	uint64_t pitch;
+
+	if (mode == NULL || mode->FrameBufferBase == 0 ||
+	    !efifb_gop_mode_info(&fb, mode->Info, mode->SizeOfInfo))
+		return (1);
+
+	fb.fb_addr = mode->FrameBufferBase;
+	fb.fb_size = mode->FrameBufferSize;
+	depth = efifb_color_depth(&fb);
+	pitch = (uint64_t)fb.fb_stride * (depth / 8);
+	if (pitch > UINT32_MAX ||
+	    fb.fb_size < pitch * fb.fb_height ||
+	    fb.fb_addr > UINT64_MAX - EFI_PAGE_MASK ||
+	    fb.fb_size > UINT64_MAX - EFI_PAGE_MASK - fb.fb_addr)
+		return (1);
+
+	*efifb = fb;
+	return (0);
 }
 
 static ssize_t
@@ -520,8 +571,10 @@ efi_find_framebuffer(struct efi_fb *efifb)
 	EFI_STATUS status;
 	uint32_t mode;
 
-	if (gop != NULL)
-		return (efifb_from_gop(efifb, gop->Mode, gop->Mode->Info));
+	if (gop != NULL) {
+		has_framebuffer = efifb_from_active_gop(efifb, gop) == 0;
+		return (has_framebuffer ? 0 : 1);
+	}
 
 	status = efi_get_protocol_handles(&gEfiGraphicsOutputProtocolGuid,
 	    &nhandles, &hlist);
@@ -542,8 +595,7 @@ efi_find_framebuffer(struct efi_fb *efifb)
 		if (status != EFI_SUCCESS)
 			continue;
 
-		if (tgop->Mode->Info->PixelFormat == PixelBltOnly ||
-		    tgop->Mode->Info->PixelFormat >= PixelFormatMax)
+		if (efifb_from_active_gop(efifb, tgop) != 0)
 			continue;
 
 		status = OpenProtocolByHandle(hlist[i],
@@ -561,29 +613,29 @@ efi_find_framebuffer(struct efi_fb *efifb)
 	free(hlist);
 
 	if (gop != NULL) {
-		has_framebuffer = true;
 		/* Save default mode. */
-		if (default_mode == UINT32_MAX) {
-			default_mode = gop->Mode->Mode;
-		}
+		default_mode = gop->Mode->Mode;
 		mode = gop_default_mode();
 		if (mode != gop->Mode->Mode)
-			efifb_set_mode(gop, mode);
-		return (efifb_from_gop(efifb, gop->Mode, gop->Mode->Info));
+			(void) efifb_set_mode(gop, mode);
+		has_framebuffer = efifb_from_active_gop(efifb, gop) == 0;
+		return (has_framebuffer ? 0 : 1);
 	}
 
 	if (uga != NULL)
-		return (efifb_from_uga(efifb, uga));
+		goto use_uga;
 
 	status = BS->LocateProtocol(&gEfiUgaDrawProtocolGuid, NULL,
 	    (void **)&uga);
-	if (status == EFI_SUCCESS) {
-		has_framebuffer = true;
-		return (efifb_from_uga(efifb, uga));
-	}
+	if (status == EFI_SUCCESS)
+		goto use_uga;
 
 	has_framebuffer = false;
 	return (1);
+
+use_uga:
+	has_framebuffer = efifb_from_uga(efifb, uga) == 0;
+	return (has_framebuffer ? 0 : 1);
 }
 
 static void
@@ -636,12 +688,20 @@ static int
 efifb_set_mode(EFI_GRAPHICS_OUTPUT_PROTOCOL *gop, uint_t mode)
 {
 	EFI_STATUS status;
+	uint_t previous_mode = gop->Mode->Mode;
+	struct efi_fb fb;
 
 	status = gop->SetMode(gop, mode);
 	if (EFI_ERROR(status)) {
 		snprintf(command_errbuf, sizeof (command_errbuf),
 		    "Unable to set mode to %u (error=%lu)",
 		    mode, DECODE_ERROR(status));
+		return (CMD_ERROR);
+	}
+	if (efifb_from_active_gop(&fb, gop) != 0) {
+		(void) gop->SetMode(gop, previous_mode);
+		snprintf(command_errbuf, sizeof (command_errbuf),
+		    "Mode %u does not provide a usable linear framebuffer", mode);
 		return (CMD_ERROR);
 	}
 	return (CMD_OK);
@@ -676,16 +736,12 @@ efifb_find_mode_xydm(UINT32 x, UINT32 y, int depth, int m)
 			if (EFI_ERROR(status))
 				continue;
 
-			if (m != -1) {
-				if ((UINT32)m == mode)
-					return (mode);
-				else
-					continue;
-			}
+			d = efifb_gop_mode_info(&fb, info, infosz) ?
+			    efifb_color_depth(&fb) : 0;
+			(void) BS->FreePool(info);
 
-			efifb_from_gop(&fb, gop->Mode, info);
-			d = efifb_color_depth(&fb);
-			if (x == fb.fb_width && y == fb.fb_height && d == i)
+			if (d != 0 && (m != -1 ? (UINT32)m == mode :
+			    x == fb.fb_width && y == fb.fb_height && d == i))
 				return (mode);
 		}
 
@@ -784,8 +840,9 @@ command_gop(int argc, char *argv[])
 
 		reset_font_flags();
 		mode = gop_default_mode();
-		if (mode != gop->Mode->Mode)
-			efifb_set_mode(gop, mode);
+		if (mode != gop->Mode->Mode &&
+		    efifb_set_mode(gop, mode) != CMD_OK)
+			return (CMD_ERROR);
 
 		plat_cons_update_mode(EfiConsoleControlScreenGraphics);
 		return (CMD_OK);
@@ -854,7 +911,10 @@ command_gop(int argc, char *argv[])
 			status = gop->QueryMode(gop, mode, &infosz, &info);
 			if (EFI_ERROR(status))
 				continue;
-			efifb_from_gop(&fb, gop->Mode, info);
+			bool usable = efifb_gop_mode_info(&fb, info, infosz);
+			(void) BS->FreePool(info);
+			if (!usable)
+				continue;
 			depth = efifb_color_depth(&fb);
 			if (d != -1 && d != depth)
 				continue;

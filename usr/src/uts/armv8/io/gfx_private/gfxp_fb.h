@@ -25,8 +25,6 @@ extern "C" {
 #endif
 
 #include <sys/framebuffer.h>
-#include <sys/vgareg.h>
-#include <sys/vgasubr.h>
 #include <sys/gfx_private.h>
 
 #define	GFXP_FLAG_CONSOLE	0x00000001
@@ -48,43 +46,6 @@ struct gfxp_ops {
 	    uint_t, void *);
 };
 
-struct vgareg {
-	unsigned char vga_misc;			/* Misc out reg */
-	unsigned char vga_crtc[NUM_CRTC_REG];	/* Crtc controller */
-	unsigned char vga_seq[NUM_SEQ_REG];	/* Video Sequencer */
-	unsigned char vga_grc[NUM_GRC_REG];	/* Video Graphics */
-	unsigned char vga_atr[NUM_ATR_REG];	/* Video Atribute */
-};
-
-struct gfx_vga {
-	struct vgaregmap regs;
-	struct vgaregmap fb;
-	off_t fb_size;
-	int fb_regno;
-	caddr_t	 text_base;	/* hardware text base */
-	char shadow[VGA_TEXT_ROWS * VGA_TEXT_COLS * 2];
-	caddr_t current_base;	/* hardware or shadow */
-	char vga_fontslot;
-	struct vgareg vga_reg;
-	struct {
-		boolean_t visible;
-		int row;
-		int col;
-	} cursor;
-	struct {
-		unsigned char red;
-		unsigned char green;
-		unsigned char blue;
-	} colormap[VGA8_CMAP_ENTRIES];
-	unsigned char attrib_palette[VGA_ATR_NUM_PLT];
-	struct font font;
-};
-
-union gfx_console {
-	struct fb_info fb;
-	struct gfx_vga vga;
-};
-
 struct gfxp_fb_softc {
 	dev_info_t		*devi;
 	int mode;		/* KD_TEXT or KD_GRAPHICS */
@@ -97,15 +58,12 @@ struct gfxp_fb_softc {
 	struct gfxp_ops		*gfxp_ops;
 	struct gfxp_blt_ops	blt_ops;
 	struct fbgattr		*fbgattr;
-	union gfx_console	*console;
+	struct fb_info		*console;
 };
 
 /* function definitions */
 int gfxp_bm_attach(dev_info_t *, struct gfxp_fb_softc *);
 int gfxp_bm_detach(dev_info_t *, struct gfxp_fb_softc *);
-
-int gfxp_vga_attach(dev_info_t *, struct gfxp_fb_softc *);
-int gfxp_vga_detach(dev_info_t *, struct gfxp_fb_softc *);
 
 #ifdef __cplusplus
 }

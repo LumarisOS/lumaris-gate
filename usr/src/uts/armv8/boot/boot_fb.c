@@ -66,10 +66,6 @@ struct vis_conscopy {
  */
 #define	MAX_GLYPH	(16 * 32 * 4)
 
-struct fontlist		cf_fontlist;
-static bitmap_data_t	cf_data;
-static struct font	cf_font;
-
 static struct font	boot_fb_font; /* set by set_font() */
 static uint8_t		glyph[MAX_GLYPH];
 
@@ -78,6 +74,11 @@ static void boot_fb_eraseline(void);
 static void boot_fb_setpos(int, int);
 static void boot_fb_shiftline(int);
 static void boot_fb_eraseline_impl(uint16_t, uint16_t);
+
+#if defined(__aarch64__)
+struct fontlist		cf_fontlist;
+static bitmap_data_t	cf_data;
+static struct font	cf_font;
 
 static void
 xbi_init_font(struct xboot_info *xbi)
@@ -136,6 +137,7 @@ xbi_init_font(struct xboot_info *xbi)
 	cf_fontlist.font_load = NULL;
 	STAILQ_INSERT_HEAD(&fonts, &cf_fontlist, font_next);
 }
+#endif
 
 static int
 xbi_fb_init_ffs(uintmax_t bits)
@@ -168,14 +170,13 @@ xbi_fb_init_fls(long mask)
 	return (xbi_fb_init_ffs(mask));
 }
 
+#if defined(__aarch64__)
 /*
  * extract data from UEFI framebuffer struct and set up initial frame buffer.
  */
 boolean_t
 xbi_fb_init(struct xboot_info *xbi, bcons_dev_t *bcons_dev)
 {
-	struct efi_fb *efifb;
-	int pos;
 	boot_framebuffer_t *xbi_fb;
 
 	xbi_fb = (boot_framebuffer_t *)(uintptr_t)xbi->bi_framebuffer;
@@ -192,10 +193,18 @@ xbi_fb_init(struct xboot_info *xbi, bcons_dev_t *bcons_dev)
 #endif
 
 	xbi_init_font(xbi);
-	efifb = (struct efi_fb *)(uintptr_t)xbi_fb->framebuffer;
-	if (efifb == NULL) {
+	return (boot_fb_configure((const struct efi_fb *)(uintptr_t)
+	    xbi_fb->framebuffer, bcons_dev));
+}
+#endif
+
+boolean_t
+boot_fb_configure(const struct efi_fb *efifb, bcons_dev_t *bcons_dev)
+{
+	int pos;
+
+	if (efifb == NULL)
 		return (B_FALSE);
-	}
 
 	fb_info.paddr = efifb->fb_addr;
 	fb_info.screen.x = efifb->fb_width;
@@ -364,6 +373,7 @@ boot_fb_cpy(uint8_t *dst, uint8_t *src, uint32_t len)
  * Allocate shadow frame buffer, called from fakebop.c when early boot
  * allocator is ready.
  */
+#if defined(__aarch64__)
 void
 boot_fb_shadow_init(bootops_t *bops)
 {
@@ -380,6 +390,7 @@ boot_fb_shadow_init(bootops_t *bops)
 	/* Copy FB to shadow */
 	boot_fb_cpy(fb_info.shadow_fb, fb_info.fb, fb_info.fb_size);
 }
+#endif
 
 /*
  * Translate ansi color based on inverses and brightness.
@@ -447,15 +458,28 @@ boot_color_map(uint8_t index)
 	return (rgb_color_map(&fb_info.rgb, index, 0));
 }
 
+#if defined(__aarch64__)
 /* set up out simple console. */
 /*ARGSUSED*/
 void
 boot_fb_init(int console)
 {
+	/* frame buffer address is mapped in dboot. */
+	boot_fb_init_mapped((uint8_t *)(uintptr_t)fb_info.paddr,
+#if defined(_BOOT)
+	    B_TRUE);
+#else
+	    B_FALSE);
+#endif
+}
+#endif
+
+void
+boot_fb_init_mapped(uint8_t *buffer, boolean_t clear)
+{
 	fb_info_pixel_coord_t window;
 
-	/* frame buffer address is mapped in dboot. */
-	fb_info.fb = (uint8_t *)(uintptr_t)fb_info.paddr;
+	fb_info.fb = buffer;
 
 	boot_fb_set_font(fb_info.screen.y, fb_info.screen.x);
 	window.x = (fb_info.screen.x -
@@ -500,9 +524,8 @@ boot_fb_init(int console)
 		fb_info.cursor.pos.y = 0;
 	}
 
-#if defined(_BOOT)
 	/* clear the screen if cursor is set to 0,0 */
-	if (fb_info.cursor.pos.x == 0 && fb_info.cursor.pos.y == 0) {
+	if (clear && fb_info.cursor.pos.x == 0 && fb_info.cursor.pos.y == 0) {
 		uint32_t fg, bg, toffset;
 		uint16_t y;
 
@@ -517,7 +540,6 @@ boot_fb_init(int console)
 			toffset += fb_info.pitch;
 		}
 	}
-#endif
 }
 
 /* copy rectangle to framebuffer. */

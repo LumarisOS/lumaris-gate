@@ -63,6 +63,7 @@ extern const char *find_boot_prop(const char *);
 
 extern int boot_console_type(int *);
 
+struct xboot_info;
 extern void bcons_init(struct xboot_info *);
 extern void bcons_putchar(int);
 extern int bcons_getchar(void);

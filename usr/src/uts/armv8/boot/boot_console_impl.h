@@ -37,8 +37,13 @@ typedef struct bcons_dev {
 	void (*bd_shift)(int);
 } bcons_dev_t;
 
+struct efi_fb;
+struct xboot_info;
+
 extern boolean_t xbi_fb_init(struct xboot_info *, bcons_dev_t *);
+extern boolean_t boot_fb_configure(const struct efi_fb *, bcons_dev_t *);
 extern void boot_fb_init(int);
+extern void boot_fb_init_mapped(uint8_t *, boolean_t);
 extern void boot_vga_init(bcons_dev_t *);
 extern void boot_get_color(uint32_t *, uint32_t *);
 

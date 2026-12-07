@@ -34,11 +34,13 @@
 
 #define	MYNAME	"gfxp_bitmap"
 
+#if !defined(__loongarch64) && !defined(__riscv)
 static ddi_device_acc_attr_t dev_attr = {
 	DDI_DEVICE_ATTR_V0,
 	DDI_NEVERSWAP_ACC,
 	DDI_MERGING_OK_ACC
 };
+#endif
 
 /* default structure for FBIOGATTR ioctl */
 static struct fbgattr bitmap_attr =  {
@@ -108,10 +110,10 @@ gfxp_bm_getfb_info(gfxp_fb_softc_ptr_t ptr, struct gfxp_bm_fb_info *fbip)
 
 	switch (softc->fb_type) {
 	case GFXP_BITMAP:
-		fbip->xres = softc->console->fb.screen.x;
-		fbip->yres = softc->console->fb.screen.y;
-		fbip->bpp = softc->console->fb.bpp;
-		fbip->depth = softc->console->fb.depth;
+		fbip->xres = softc->console->screen.x;
+		fbip->yres = softc->console->screen.y;
+		fbip->bpp = softc->console->bpp;
+		fbip->depth = softc->console->depth;
 		break;
 	default:
 		ASSERT(!"unexpected fb_type in gfxp_bm_getfb_info");
@@ -138,13 +140,15 @@ gfxp_bm_detach(dev_info_t *devi __unused, struct gfxp_fb_softc *softc)
 	if (softc == NULL || softc->console == NULL)
 		return (DDI_SUCCESS);
 
-	if (softc->console->fb.fb_size != 0) {
-		gfxp_unmap_kernel_space((gfxp_kva_t)softc->console->fb.fb,
-		    softc->console->fb.fb_size);
+	if (softc->console->fb_size != 0) {
+#if !defined(__loongarch64) && !defined(__riscv)
+		gfxp_unmap_kernel_space((gfxp_kva_t)softc->console->fb,
+		    softc->console->fb_size);
 		fb_info.fb = NULL;
-		kmem_free(softc->console->fb.shadow_fb,
-		    softc->console->fb.fb_size);
-		softc->console->fb.shadow_fb = NULL;
+#endif
+		kmem_free(softc->console->shadow_fb,
+		    softc->console->fb_size);
+		softc->console->shadow_fb = NULL;
 	}
 	return (DDI_SUCCESS);
 }
@@ -152,8 +156,8 @@ gfxp_bm_detach(dev_info_t *devi __unused, struct gfxp_fb_softc *softc)
 static void
 bitmap_kdsettext(struct gfxp_fb_softc *softc)
 {
-	bitmap_copy_fb(softc, softc->console->fb.shadow_fb,
-	    softc->console->fb.fb);
+	bitmap_copy_fb(softc, softc->console->shadow_fb,
+	    softc->console->fb);
 }
 
 static void
@@ -222,15 +226,20 @@ bitmap_setup_fb(struct gfxp_fb_softc *softc)
 	size_t size;
 	struct gfxfb_info *gfxfb_info;
 
-	softc->console = (union gfx_console *)&fb_info;
+	#if defined(__loongarch64) || defined(__riscv)
+	size = fb_info.fb_size;
+#else
 	size = ptob(btopr(fb_info.fb_size));
-	softc->console->fb.fb_size = size;
-	softc->console->fb.fb = (uint8_t *)gfxp_map_kernel_space(fb_info.paddr,
+	fb_info.fb = (uint8_t *)gfxp_map_kernel_space(fb_info.paddr,
 	    size, GFXP_MEMORY_WRITECOMBINED);
-	if (softc->console->fb.fb == NULL)
+#endif
+	if (fb_info.fb == NULL)
 		return (DDI_FAILURE);
 
-	softc->console->fb.shadow_fb = kmem_zalloc(size, KM_SLEEP);
+	softc->console = &fb_info;
+
+	softc->console->fb_size = size;
+	softc->console->shadow_fb = kmem_zalloc(size, KM_SLEEP);
 
 	bitmap_attr.fbtype.fb_height = fb_info.screen.y;
 	bitmap_attr.fbtype.fb_width = fb_info.screen.x;
@@ -260,7 +269,7 @@ bitmap_setup_fb(struct gfxp_fb_softc *softc)
 static int
 bitmap_devinit(struct gfxp_fb_softc *softc, struct vis_devinit *data)
 {
-	union gfx_console *console;
+	struct fb_info *console;
 
 	if (bitmap_setup_fb(softc) == DDI_FAILURE)
 		return (1);
@@ -268,15 +277,15 @@ bitmap_devinit(struct gfxp_fb_softc *softc, struct vis_devinit *data)
 	console = softc->console;
 
 	/* make sure we have current state of the screen */
-	bitmap_copy_fb(softc, console->fb.fb, console->fb.shadow_fb);
+	bitmap_copy_fb(softc, console->fb, console->shadow_fb);
 
 	/* initialize console instance */
 	data->version = VIS_CONS_REV;
-	data->width = console->fb.screen.x;
-	data->height = console->fb.screen.y;
-	data->linebytes = console->fb.pitch;
+	data->width = console->screen.x;
+	data->height = console->screen.y;
+	data->linebytes = console->pitch;
 	data->color_map = boot_color_map;
-	data->depth = console->fb.depth;
+	data->depth = console->depth;
 	data->mode = VIS_PIXEL;
 	data->polledio = &softc->polledio;
 #if 0
@@ -292,8 +301,8 @@ bitmap_copy_fb(struct gfxp_fb_softc *softc, uint8_t *src, uint8_t *dst)
 {
 	uint32_t i, pitch, height;
 
-	pitch = softc->console->fb.pitch;
-	height = softc->console->fb.screen.y;
+	pitch = softc->console->pitch;
+	height = softc->console->screen.y;
 
 	for (i = 0; i < height; i++) {
 		(void) memmove(dst + i * pitch, src + i * pitch, pitch);
@@ -303,21 +312,21 @@ bitmap_copy_fb(struct gfxp_fb_softc *softc, uint8_t *src, uint8_t *dst)
 static void
 bitmap_cons_copy(struct gfxp_fb_softc *softc, struct vis_conscopy *ma)
 {
-	union gfx_console *console;
+	struct fb_info *console;
 	uint32_t soffset, toffset;
 	uint32_t width, height, pitch;
 	uint8_t *src, *dst, *sdst;
 	int i;
 
 	console = softc->console;
-	soffset = ma->s_col * console->fb.bpp + ma->s_row * console->fb.pitch;
-	toffset = ma->t_col * console->fb.bpp + ma->t_row * console->fb.pitch;
-	src = console->fb.shadow_fb + soffset;
-	dst = console->fb.fb + toffset;
-	sdst = console->fb.shadow_fb + toffset;
-	width = (ma->e_col - ma->s_col + 1) * console->fb.bpp;
+	soffset = ma->s_col * console->bpp + ma->s_row * console->pitch;
+	toffset = ma->t_col * console->bpp + ma->t_row * console->pitch;
+	src = console->shadow_fb + soffset;
+	dst = console->fb + toffset;
+	sdst = console->shadow_fb + toffset;
+	width = (ma->e_col - ma->s_col + 1) * console->bpp;
 	height = ma->e_row - ma->s_row + 1;
-	pitch = console->fb.pitch;
+	pitch = console->pitch;
 
 	if (toffset <= soffset) {
 		for (i = 0; i < height; i++) {
@@ -394,36 +403,36 @@ bitmap_cpy(uint8_t *dst, uint8_t *src, uint32_t len, int bpp)
 static void
 bitmap_cons_display(struct gfxp_fb_softc *softc, struct vis_consdisplay *da)
 {
-	union gfx_console *console;
+	struct fb_info *console;
 	uint32_t size;		/* write size per scanline */
 	uint8_t *fbp, *sfbp;	/* fb + calculated offset */
 	int i;
 
 	console = softc->console;
 	/* make sure we will not write past FB */
-	if (da->col >= console->fb.screen.x ||
-	    da->row >= console->fb.screen.y ||
-	    da->col + da->width > console->fb.screen.x ||
-	    da->row + da->height > console->fb.screen.y)
+	if (da->col >= console->screen.x ||
+	    da->row >= console->screen.y ||
+	    da->col + da->width > console->screen.x ||
+	    da->row + da->height > console->screen.y)
 		return;
 
-	size = da->width * console->fb.bpp;
-	fbp = console->fb.fb + da->col * console->fb.bpp +
-	    da->row * console->fb.pitch;
-	sfbp = console->fb.shadow_fb + da->col * console->fb.bpp +
-	    da->row * console->fb.pitch;
+	size = da->width * console->bpp;
+	fbp = console->fb + da->col * console->bpp +
+	    da->row * console->pitch;
+	sfbp = console->shadow_fb + da->col * console->bpp +
+	    da->row * console->pitch;
 
 	/* write all scanlines in rectangle */
 	for (i = 0; i < da->height; i++) {
-		uint8_t *dest = sfbp + i * console->fb.pitch;
+		uint8_t *dest = sfbp + i * console->pitch;
 		uint8_t *src = da->data + i * size;
 
 		/* alpha blend bitmap to shadow fb. */
-		bitmap_cpy(dest, src, size, console->fb.bpp);
+		bitmap_cpy(dest, src, size, console->bpp);
 		if (softc->mode == KD_TEXT) {
 			/* Copy from shadow to fb. */
 			src = dest;
-			dest = fbp + i * console->fb.pitch;
+			dest = fbp + i * console->pitch;
 			(void) memcpy(dest, src, size);
 		}
 	}
@@ -432,24 +441,24 @@ bitmap_cons_display(struct gfxp_fb_softc *softc, struct vis_consdisplay *da)
 static int
 bitmap_cons_clear(struct gfxp_fb_softc *softc, struct vis_consclear *ca)
 {
-	union gfx_console *console;
+	struct fb_info *console;
 	uint8_t *fb, *sfb;
 	uint16_t *fb16, *sfb16;
 	uint32_t data, *fb32, *sfb32;
 	int i, j, pitch;
 
 	console = softc->console;
-	pitch = console->fb.pitch;
+	pitch = console->pitch;
 
-	switch (console->fb.depth) {
+	switch (console->depth) {
 	case 8:
 		data = ca->bg_color.eight;
-		for (i = 0; i < console->fb.screen.y; i++) {
+		for (i = 0; i < console->screen.y; i++) {
 			if (softc->mode == KD_TEXT) {
-				fb = console->fb.fb + i * pitch;
+				fb = console->fb + i * pitch;
 				(void) memset(fb, data, pitch);
 			}
-			fb = console->fb.shadow_fb + i * pitch;
+			fb = console->shadow_fb + i * pitch;
 			(void) memset(fb, data, pitch);
 		}
 		break;
@@ -457,10 +466,10 @@ bitmap_cons_clear(struct gfxp_fb_softc *softc, struct vis_consclear *ca)
 	case 16:
 		data = (ca->bg_color.sixteen[0] << 8) |
 		    ca->bg_color.sixteen[1];
-		for (i = 0; i < console->fb.screen.y; i++) {
-			fb16 = (uint16_t *)(console->fb.fb + i * pitch);
-			sfb16 = (uint16_t *)(console->fb.shadow_fb + i * pitch);
-			for (j = 0; j < console->fb.screen.x; j++) {
+		for (i = 0; i < console->screen.y; i++) {
+			fb16 = (uint16_t *)(console->fb + i * pitch);
+			sfb16 = (uint16_t *)(console->shadow_fb + i * pitch);
+			for (j = 0; j < console->screen.x; j++) {
 				if (softc->mode == KD_TEXT)
 					fb16[j] = (uint16_t)data & 0xffff;
 				sfb16[j] = (uint16_t)data & 0xffff;
@@ -471,9 +480,9 @@ bitmap_cons_clear(struct gfxp_fb_softc *softc, struct vis_consclear *ca)
 		data = ca->bg_color.twentyfour[0] << 16;
 		data |= ca->bg_color.twentyfour[1] << 8;
 		data |= ca->bg_color.twentyfour[2];
-		for (i = 0; i < console->fb.screen.y; i++) {
-			fb = console->fb.fb + i * pitch;
-			sfb = console->fb.shadow_fb + i * pitch;
+		for (i = 0; i < console->screen.y; i++) {
+			fb = console->fb + i * pitch;
+			sfb = console->shadow_fb + i * pitch;
 			for (j = 0; j < pitch; j += 3) {
 				if (softc->mode == KD_TEXT) {
 					fb[j] = (data >> 16) & 0xff;
@@ -489,10 +498,10 @@ bitmap_cons_clear(struct gfxp_fb_softc *softc, struct vis_consclear *ca)
 		break;
 	case 32:
 		data = *(uint32_t *)&ca->bg_color;
-		for (i = 0; i < console->fb.screen.y; i++) {
-			fb32 = (uint32_t *)(console->fb.fb + i * pitch);
-			sfb32 = (uint32_t *)(console->fb.shadow_fb + i * pitch);
-			for (j = 0; j < console->fb.screen.x; j++) {
+		for (i = 0; i < console->screen.y; i++) {
+			fb32 = (uint32_t *)(console->fb + i * pitch);
+			sfb32 = (uint32_t *)(console->shadow_fb + i * pitch);
+			for (j = 0; j < console->screen.x; j++) {
 				if (softc->mode == KD_TEXT)
 					fb32[j] = data;
 				sfb32[j] = data;
@@ -507,7 +516,7 @@ bitmap_cons_clear(struct gfxp_fb_softc *softc, struct vis_consclear *ca)
 static void
 bitmap_display_cursor(struct gfxp_fb_softc *softc, struct vis_conscursor *ca)
 {
-	union gfx_console *console;
+	struct fb_info *console;
 	uint32_t fg, bg, offset, size;
 	uint32_t *fb32, *sfb32;
 	uint16_t *fb16, *sfb16;
@@ -515,8 +524,8 @@ bitmap_display_cursor(struct gfxp_fb_softc *softc, struct vis_conscursor *ca)
 	int i, j, bpp, pitch;
 
 	console = softc->console;
-	pitch = console->fb.pitch;
-	bpp = console->fb.bpp;
+	pitch = console->pitch;
+	bpp = console->bpp;
 	size = ca->width * bpp;
 
 	/*
@@ -524,13 +533,13 @@ bitmap_display_cursor(struct gfxp_fb_softc *softc, struct vis_conscursor *ca)
 	 * frame buffer by (D xor FG) xor BG.
 	 */
 	offset = ca->col * bpp + ca->row * pitch;
-	switch (console->fb.depth) {
+	switch (console->depth) {
 	case 8:
 		fg = ca->fg_color.eight;
 		bg = ca->bg_color.eight;
 		for (i = 0; i < ca->height; i++) {
-			fb8 = console->fb.fb + offset + i * pitch;
-			sfb8 = console->fb.shadow_fb + offset + i * pitch;
+			fb8 = console->fb + offset + i * pitch;
+			sfb8 = console->shadow_fb + offset + i * pitch;
 			for (j = 0; j < size; j += 1) {
 				sfb8[j] = (sfb8[j] ^ (fg & 0xff)) ^ (bg & 0xff);
 				if (softc->mode == KD_TEXT) {
@@ -547,9 +556,9 @@ bitmap_display_cursor(struct gfxp_fb_softc *softc, struct vis_conscursor *ca)
 		bg |= ca->bg_color.sixteen[1];
 		for (i = 0; i < ca->height; i++) {
 			fb16 = (uint16_t *)
-			    (console->fb.fb + offset + i * pitch);
+			    (console->fb + offset + i * pitch);
 			sfb16 = (uint16_t *)
-			    (console->fb.shadow_fb + offset + i * pitch);
+			    (console->shadow_fb + offset + i * pitch);
 			for (j = 0; j < ca->width; j++) {
 				sfb16[j] = (sfb16[j] ^ (fg & 0xffff)) ^
 				    (bg & 0xffff);
@@ -567,8 +576,8 @@ bitmap_display_cursor(struct gfxp_fb_softc *softc, struct vis_conscursor *ca)
 		bg |= ca->bg_color.twentyfour[1] << 8;
 		bg |= ca->bg_color.twentyfour[2];
 		for (i = 0; i < ca->height; i++) {
-			fb8 = console->fb.fb + offset + i * pitch;
-			sfb8 = console->fb.shadow_fb + offset + i * pitch;
+			fb8 = console->fb + offset + i * pitch;
+			sfb8 = console->shadow_fb + offset + i * pitch;
 			for (j = 0; j < size; j += 3) {
 				sfb8[j] = (sfb8[j] ^ ((fg >> 16) & 0xff)) ^
 				    ((bg >> 16) & 0xff);
@@ -589,9 +598,9 @@ bitmap_display_cursor(struct gfxp_fb_softc *softc, struct vis_conscursor *ca)
 		bg = *(uint32_t *)&ca->bg_color;
 		for (i = 0; i < ca->height; i++) {
 			fb32 = (uint32_t *)
-			    (console->fb.fb + offset + i * pitch);
+			    (console->fb + offset + i * pitch);
 			sfb32 = (uint32_t *)
-			    (console->fb.shadow_fb + offset + i * pitch);
+			    (console->shadow_fb + offset + i * pitch);
 			for (j = 0; j < ca->width; j++) {
 				sfb32[j] = (sfb32[j] ^ fg) ^ bg;
 				if (softc->mode == KD_TEXT)
@@ -605,30 +614,30 @@ bitmap_display_cursor(struct gfxp_fb_softc *softc, struct vis_conscursor *ca)
 static void
 bitmap_cons_cursor(struct gfxp_fb_softc *softc, struct vis_conscursor *ca)
 {
-	union gfx_console *console = softc->console;
+	struct fb_info *console = softc->console;
 
 	switch (ca->action) {
 	case VIS_HIDE_CURSOR:
 		bitmap_display_cursor(softc, ca);
-		console->fb.cursor.visible = B_FALSE;
+		console->cursor.visible = B_FALSE;
 		break;
 	case VIS_DISPLAY_CURSOR:
 		/* keep track of cursor position for polled mode */
-		console->fb.cursor.pos.x =
-		    (ca->col - console->fb.terminal_origin.x) /
-		    console->fb.font_width;
-		console->fb.cursor.pos.y =
-		    (ca->row - console->fb.terminal_origin.y) /
-		    console->fb.font_height;
-		console->fb.cursor.origin.x = ca->col;
-		console->fb.cursor.origin.y = ca->row;
+		console->cursor.pos.x =
+		    (ca->col - console->terminal_origin.x) /
+		    console->font_width;
+		console->cursor.pos.y =
+		    (ca->row - console->terminal_origin.y) /
+		    console->font_height;
+		console->cursor.origin.x = ca->col;
+		console->cursor.origin.y = ca->row;
 
 		bitmap_display_cursor(softc, ca);
-		console->fb.cursor.visible = B_TRUE;
+		console->cursor.visible = B_TRUE;
 		break;
 	case VIS_GET_CURSOR:
-		ca->row = console->fb.cursor.origin.y;
-		ca->col = console->fb.cursor.origin.x;
+		ca->row = console->cursor.origin.y;
+		ca->col = console->cursor.origin.x;
 		break;
 	}
 }
@@ -663,8 +672,11 @@ static int
 bitmap_devmap(dev_t dev, devmap_cookie_t dhp, offset_t off,
     size_t len, size_t *maplen, uint_t model, void *ptr)
 {
+#if defined(__loongarch64) || defined(__riscv)
+	return (ENOTSUP);
+#else
 	struct gfxp_fb_softc *softc = (struct gfxp_fb_softc *)ptr;
-	union gfx_console *console;
+	struct fb_info *console;
 	size_t length;
 
 	if (softc == NULL) {
@@ -674,19 +686,20 @@ bitmap_devmap(dev_t dev, devmap_cookie_t dhp, offset_t off,
 
 	console = softc->console;
 
-	if (off >= console->fb.fb_size) {
+	if (off >= console->fb_size) {
 		cmn_err(CE_WARN, "bitmap: Can't map offset 0x%llx", off);
 		return (ENXIO);
 	}
 
-	if (off + len > console->fb.fb_size)
-		length = console->fb.fb_size - off;
+	if (off + len > console->fb_size)
+		length = console->fb_size - off;
 	else
 		length = len;
 
-	gfxp_map_devmem(dhp, console->fb.paddr, length, &dev_attr);
+	gfxp_map_devmem(dhp, console->paddr, length, &dev_attr);
 
 	*maplen = length;
 
 	return (0);
+#endif
 }

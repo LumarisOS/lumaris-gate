@@ -117,18 +117,19 @@ init_memlists(void)
 static void
 init_pt(void)
 {
-	uint64_t fbaddr;
+	uint64_t fbaddr = 0, fbsize = 0;
 	uintptr_t paddr;
 	struct memlist *ml;
 	extern struct xboot_info *bi;
 
-	fbaddr = 0;
 	if (bi != NULL && bi->bi_framebuffer != 0) {
 		boot_framebuffer_t *bfb =
 		    (boot_framebuffer_t *)bi->bi_framebuffer;
 		if (bfb->framebuffer != 0) {
 			struct efi_fb *fb = (struct efi_fb *)bfb->framebuffer;
 			fbaddr = RNDDN(fb->fb_addr, MMU_PAGESIZE);
+			fbsize = RNDUP(fb->fb_addr + fb->fb_size, MMU_PAGESIZE) -
+			    fbaddr;
 		}
 	}
 
@@ -206,18 +207,15 @@ init_pt(void)
 		if (!IS_KERNEL_MAPPING(ml->ml_address))
 			ng = PTE_NG;
 
-		if (fbaddr != 0 && ml->ml_address == fbaddr) {
-			/* XXXARM: we need a proper write-combining mapping */
-			map_phys(PTE_UXN|PTE_PXN|PTE_AF|PTE_SH_INNER|
-			    PTE_AP_KRWUNA|PTE_ATTR_UNORDERED|ng,
-			    ml->ml_address,
-			    ml->ml_address, ml->ml_size);
-		} else {
-			map_phys(PTE_UXN|PTE_PXN|PTE_AF|PTE_SH_INNER|
-			    PTE_AP_KRWUNA|PTE_ATTR_DEVICE|ng,
-			    ml->ml_address,
-			    ml->ml_address, ml->ml_size);
-		}
+		map_phys(PTE_UXN|PTE_PXN|PTE_AF|PTE_SH_INNER|
+		    PTE_AP_KRWUNA|PTE_ATTR_DEVICE|ng,
+		    ml->ml_address, ml->ml_address, ml->ml_size);
+	}
+
+	if (fbsize != 0) {
+		map_phys(PTE_UXN|PTE_PXN|PTE_AF|PTE_SH_INNER|
+		    PTE_AP_KRWUNA|PTE_ATTR_UNORDERED|PTE_NG,
+		    fbaddr, fbaddr, fbsize);
 	}
 
 	uint64_t mair = ((MAIR_ATTR_nGnRnE    << (MAIR_STRONG_ORDER * 8)) |

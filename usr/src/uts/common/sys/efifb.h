@@ -35,7 +35,7 @@
 #ifndef _SYS_EFIFB_H
 #define	_SYS_EFIFB_H
 
-#include <sys/types.h>
+#include <sys/int_types.h>
 
 #ifdef __cplusplus
 extern "C" {
