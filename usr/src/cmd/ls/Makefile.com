@@ -36,6 +36,7 @@ include ../../Makefile.cmd
 LDLIBS += -lsec -lnvpair -lcmdutils -lcurses
 CFLAGS	+=	$(CCVERBOSE)
 $(XPG4) := CFLAGS += -DXPG4
+$(XPG4) := CFLAGS64 += -DXPG4
 
 # Include all XPG4 changes in the XPG6 version
 $(XPG6) := CFLAGS += -DXPG4 -DXPG6
