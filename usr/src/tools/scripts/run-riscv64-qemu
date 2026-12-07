@@ -26,6 +26,17 @@ esp=$(printf '%s' "$3" | sed 's/,/,,/g')
 root=$(printf '%s' "$4" | sed 's/,/,,/g')
 shift 4
 
+cpus=${QEMU_CPUS:-4}
+case "$cpus" in
+	''|0*|*[!0-9]*|????*)
+		printf 'QEMU_CPUS must be between 1 and 256.\n' >&2
+		exit 2 ;;
+esac
+if [ "$cpus" -gt 256 ]; then
+	printf 'QEMU_CPUS must be between 1 and 256.\n' >&2
+	exit 2
+fi
+
 root_drive=file="$root",if=none,id=root,format=raw
 if ! "$persistent"; then
 	root_drive=$root_drive,snapshot=on
@@ -33,7 +44,7 @@ if ! "$persistent"; then
 fi
 
 exec "${QEMU_SYSTEM_RISCV64:-qemu-system-riscv64}" \
-	-name Lumaris-RISC-V -machine virt,acpi=off -smp 4 -m 1536M \
+	-name Lumaris-RISC-V -machine virt,acpi=off -smp "$cpus" -m 1536M \
 	-nographic \
 	-global virtio-mmio.force-legacy=on \
 	-drive file="$code",if=pflash,unit=0,format=raw,readonly=on \

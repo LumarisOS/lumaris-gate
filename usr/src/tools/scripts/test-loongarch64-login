@@ -66,23 +66,39 @@ class Console:
         return [line.strip() for line in output.splitlines() if line.strip()]
 
 
-def verify(console, user, uid, password, wrong_password, cpus):
+def verify(console, user, uid, password, wrong_password, cpus, arch, release, version):
     login_prompt = rb'(?m)^[^\r\n]*\blogin: '
     console.expect(login_prompt, 'the ttymon login prompt')
     console.login(user, wrong_password)
     console.expect(rb'(?m)^Login incorrect\r*\n', 'rejection of the incorrect password')
     console.expect(login_prompt, 'the login prompt after rejection')
     console.login(user, password)
-    console.expect(rb'(?m)^[^\r\n]*\$ $', 'the ordinary user shell prompt')
+    _, prompt = console.expect(
+        rb'(?:^|[\r\n])' + re.escape(user.encode('ascii')) +
+        rb'@([A-Za-z0-9_.-]+):[^\r\n]+\$ $', 'the user@hostname shell prompt')
 
-    expected = (
+    machine, platform = {
+        'loongarch64': (b'loongvirt', b'loongvirt'),
+        'riscv64': (b'riscv64', b'SUNW,virt'),
+    }[arch]
+    expected = [
         (b'/usr/bin/id -u', str(uid).encode('ascii')),
         (b'/usr/bin/id -un', user.encode('ascii')),
+        (b'/usr/bin/uname -n', prompt.group(1)),
         (b'/usr/bin/uname -s', b'SunOS'),
-        (b'/usr/bin/uname -p', b'loongarch64'),
+        (b'/usr/bin/uname -m', machine),
+        (b'/usr/bin/uname -i', platform),
+        (b'/usr/bin/uname -p', arch.encode('ascii')),
+        (b'cd / && pwd', b'/'),
+        (b'command ls -d /etc', b'/etc'),
+        (b'/usr/bin/ls -d /etc', b'/etc'),
         (b'/usr/bin/svcs -H -o state svc:/system/console-login:default', b'online'),
         (b'LC_ALL=C /usr/sbin/psrinfo -t -S on-line', str(cpus).encode('ascii')),
-    )
+    ]
+    if release is not None:
+        expected.append((b'/usr/bin/uname -r', release.encode('ascii')))
+    if version is not None:
+        expected.append((b'/usr/bin/uname -v', version.encode('ascii')))
     for command, value in expected:
         if value not in console.command(command):
             raise RuntimeError(f'{command.decode()} did not report {value.decode()}')
@@ -95,8 +111,11 @@ def verify(console, user, uid, password, wrong_password, cpus):
 
 def main():
     parser = argparse.ArgumentParser(description='Test authenticated illumos serial login in QEMU')
+    parser.add_argument('--arch', choices=('loongarch64', 'riscv64'), default='loongarch64')
     parser.add_argument('--user', required=True, help='existing test account with a POSIX login shell')
     parser.add_argument('--uid', required=True, type=int, help='expected non-root UID')
+    parser.add_argument('--release', help='expected uname -r from the matching x86-64 build')
+    parser.add_argument('--version', help='expected uname -v from the matching x86-64 build')
     parser.add_argument('--password-file', type=Path, help='read the password from a one-line file')
     parser.add_argument('esp', type=Path)
     parser.add_argument('firmware', nargs='*', type=Path, metavar='FIRMWARE')
@@ -110,7 +129,8 @@ def main():
     timeout = os.environ.get('QEMU_TIMEOUT', '180')
     if not re.fullmatch(r'[1-9][0-9]{0,5}', timeout):
         parser.error('QEMU_TIMEOUT must be a positive integer (seconds)')
-    cpus = os.environ.get('QEMU_CPUS', '1')
+    root = os.environ['QEMU_ROOT_DISK']
+    cpus = os.environ.get('QEMU_CPUS', '4' if args.arch == 'riscv64' else '1')
     if not re.fullmatch(r'[1-9][0-9]{0,2}', cpus) or int(cpus) > 256:
         parser.error('QEMU_CPUS must be between 1 and 256')
 
@@ -124,17 +144,27 @@ def main():
     while wrong_password == password:
         wrong_password = secrets.token_hex(16).encode('ascii')
 
-    runner = Path(__file__).resolve().with_name('run-loongarch64-qemu')
+    runner = Path(__file__).resolve().with_name(f'run-{args.arch}-qemu')
+    if args.arch == 'riscv64':
+        firmware = args.firmware or [
+            Path('/usr/share/qemu-efi-riscv64') / f'RISCV_VIRT_{region}.fd'
+            for region in ('CODE', 'VARS')
+        ]
+        command = [runner, '--persistent', *firmware, args.esp, root,
+                   '-nic', 'none', '-no-reboot']
+    else:
+        command = [runner, args.esp, *args.firmware]
     master, slave = pty.openpty()
     tty.setraw(slave)
     console = Console(master, int(timeout))
     qemu = None
     try:
-        qemu = subprocess.Popen([runner, args.esp, *args.firmware], stdin=slave,
+        qemu = subprocess.Popen(command, stdin=slave,
                                 stdout=slave, stderr=slave, start_new_session=True)
         os.close(slave)
         slave = None
-        verify(console, args.user, args.uid, password, wrong_password, int(cpus))
+        verify(console, args.user, args.uid, password, wrong_password, int(cpus),
+               args.arch, args.release, args.version)
     except (OSError, RuntimeError) as error:
         transcript = console.transcript.replace(password, b'[redacted]')
         transcript = transcript.replace(wrong_password, b'[redacted]')
@@ -155,7 +185,7 @@ def main():
             os.close(slave)
         os.close(master)
 
-    print(f'LoongArch64 illumos login passed for {args.user} (UID {args.uid}); '
+    print(f'{args.arch} illumos login passed for {args.user} (UID {args.uid}); '
           f'{cpus} CPUs online')
     return 0
 
