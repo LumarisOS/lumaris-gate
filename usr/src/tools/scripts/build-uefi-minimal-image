@@ -1,0 +1,88 @@
+#!/bin/sh
+
+set -eu
+
+if [ "$#" -ne 4 ]; then
+	printf 'Usage: %s arch loader.esp boot_archive output-directory\n' "$0" >&2
+	exit 2
+fi
+
+arch=$1
+esp=$2
+archive=$3
+output=$4
+scripts=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+
+case "$arch" in
+	x86_64)
+		archive_path=::/platform/i86pc/amd64/boot_archive
+		loader_path=::/EFI/BOOT/BOOTX64.EFI
+		set -- -m64
+		;;
+	aarch64)
+		archive_path=::/platform/armv8/aarch64/boot_archive
+		loader_path=::/EFI/BOOT/BOOTAA64.EFI
+		set -- -march=armv8-a
+		;;
+	riscv64)
+		archive_path=::/boot_archive
+		loader_path=::/EFI/BOOT/BOOTRISCV64.EFI
+		set -- -march=rv64gc -mabi=lp64d -msmall-data-limit=0 -mno-relax
+		;;
+	loongarch64)
+		archive_path=::/boot_archive
+		loader_path=::/EFI/BOOT/BOOTLOONGARCH64.EFI
+		set -- -march=la464 -mabi=lp64d
+		;;
+	*) printf 'Unsupported architecture: %s\n' "$arch" >&2; exit 2 ;;
+esac
+
+for input in "$esp" "$archive"; do
+	if [ ! -f "$input" ] || [ ! -r "$input" ]; then
+		printf 'Cannot read image: %s\n' "$input" >&2
+		exit 2
+	fi
+done
+mdir -i "$esp" "$loader_path" >/dev/null
+
+mkdir -- "$output"
+complete=false
+trap 'if ! "$complete"; then rm -f -- "$output/init" "$output/esp.img" "$output/boot_archive" "$output/boot_archive.hash"; rmdir -- "$output"; fi' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+"${CC:-$arch-linux-gnu-gcc}" "$@" -Wall -Wextra -Werror -Os \
+	-ffreestanding -fno-stack-protector -fno-pie -nostdlib -static -no-pie \
+	-Wl,-e,_start,--build-id=none -o "$output/init" "$scripts/uefi-minimal-init.c"
+
+cp -- "$esp" "$output/esp.img"
+set --
+if [ "$arch" = x86_64 ]; then
+	mach_entry=$(xorriso -abort_on FAILURE -indev "stdio:$archive" \
+	    -find /etc -maxdepth 1 -name mach -exec echo -- -end)
+	if [ -z "$mach_entry" ]; then
+		set -- -map "$scripts/../../uts/intel/os/mach" /etc/mach \
+		    -chmod 0644 /etc/mach --
+	fi
+	instance_entry=$(xorriso -abort_on FAILURE -indev "stdio:$archive" \
+	    -find /etc -maxdepth 1 -name path_to_inst -not -size 0c -exec echo -- -end)
+	if [ -z "$instance_entry" ]; then
+		set -- "$@" -map "$scripts/../../uts/intel/os/path_to_inst" \
+		    /etc/path_to_inst -chmod 0644 /etc/path_to_inst --
+	fi
+fi
+xorriso -abort_on FAILURE -indev "stdio:$archive" \
+	-outdev "stdio:$output/boot_archive" \
+	-overwrite on -map "$output/init" /sbin/init -chmod 0755 /sbin/init -- \
+	"$@" -commit -end
+
+if [ "$arch" = riscv64 ] && [ "$(wc -c < "$output/boot_archive")" -ge 50331648 ]; then
+	printf 'RISC-V EFI boot archive must be smaller than 48 MiB.\n' >&2
+	exit 1
+fi
+mcopy -o -i "$output/esp.img" "$output/boot_archive" "$archive_path"
+if [ "$arch" = aarch64 ] || [ "$arch" = x86_64 ]; then
+	sha1sum "$output/boot_archive" | cut -d ' ' -f1 > "$output/boot_archive.hash"
+	mcopy -o -i "$output/esp.img" "$output/boot_archive.hash" "$archive_path.hash"
+fi
+complete=true

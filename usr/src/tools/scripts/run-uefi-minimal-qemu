@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+
+import argparse
+import os
+from pathlib import Path
+import re
+import selectors
+import subprocess
+import sys
+import time
+
+
+PLATFORMS = {
+    'x86_64': ('q35', ['-cpu', 'max'], '/usr/share/OVMF/OVMF_CODE_4M.fd',
+               '/usr/share/OVMF/OVMF_VARS_4M.fd'),
+    'aarch64': ('virt,gic-version=3,acpi=off', ['-cpu', 'cortex-a72'],
+                '/usr/share/AAVMF/AAVMF_CODE.fd', '/usr/share/AAVMF/AAVMF_VARS.fd'),
+    'riscv64': ('virt,acpi=off', ['-global', 'virtio-mmio.force-legacy=on'],
+                '/usr/share/qemu-efi-riscv64/RISCV_VIRT_CODE.fd',
+                '/usr/share/qemu-efi-riscv64/RISCV_VIRT_VARS.fd'),
+    'loongarch64': ('virt,acpi=on', ['-cpu', 'la464'],
+                    '/usr/share/qemu-efi-loongarch64/QEMU_EFI.fd',
+                    '/usr/share/qemu-efi-loongarch64/QEMU_VARS.fd'),
+}
+
+UNAME_HARDWARE = {
+    'x86_64': b'i86pc i386 i86pc',
+    'aarch64': b'armv8 aarch64 QEMU,virt',
+    'riscv64': b'riscv64 riscv64 SUNW,virt',
+    'loongarch64': b'loongvirt loongarch64 loongvirt',
+}
+
+BOOT_FAILURE = re.compile(rb'Lumaris boot check failed:|panic\[|'
+                          rb'init\(8\) exited on fatal signal')
+STREAMS_FAILURE = re.compile(rb'strplumb: failed to (?:load|initialize) [^\n]+\n')
+
+
+def drive(path, options):
+    return ['-drive', f'file={str(path).replace(",", ",,")},format=raw,{options}']
+
+
+def test_console(command, args):
+    version = rb'(?P<version>[^\n]+?)'
+    steps = [
+        (rb'illumos Version ' + version + rb' 64-bit\n', None),
+    ]
+    if args.virtio_net:
+        steps.append((rb'vioif0 is /pci[^\n]+\n', None))
+    steps += [
+        (rb'Lumaris minimal init\n', None),
+        (rb'Lumaris online CPUs: ' + str(args.cpus).encode() + rb'\n', None),
+        (rb'Lumaris kernel checks passed\n', None),
+        (rb'lumaris@lumaris-boot\$ ',
+         b'id\runame\runame -s -rv\runame -a\rcd /etc\rpwd\rls\rexit\r'),
+        (rb'uid=101 gid=101\n', None),
+        (rb'(?:^|\n)SunOS\n', None),
+        (rb'(?:^|\n)SunOS 5\.11 ' + version + rb'\n', None),
+        (rb'SunOS lumaris-boot 5\.11 ' + version + b' ' +
+         re.escape(UNAME_HARDWARE[args.arch]) + rb'\n', None),
+        (rb'(?:^|\n)/etc\n', None),
+        (rb'(?:^|\n)name_to_major\n', None),
+        (rb'Lumaris console session ended\n', None),
+    ]
+    deadline = time.monotonic() + args.timeout
+    expected_version = args.version.encode() if args.version else None
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT) as qemu, \
+            selectors.DefaultSelector() as selector:
+        try:
+            selector.register(qemu.stdout, selectors.EVENT_READ)
+            pending = b''
+            for pattern, reply in steps:
+                match = re.search(pattern, pending)
+                while match is None:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0 or not selector.select(remaining):
+                        raise RuntimeError(f'timed out waiting for {pattern!r}')
+                    data = os.read(qemu.stdout.fileno(), 8192)
+                    if not data:
+                        raise RuntimeError(f'QEMU exited waiting for {pattern!r}')
+                    sys.stdout.buffer.write(data)
+                    sys.stdout.buffer.flush()
+                    pending += data.replace(b'\r', b'')
+                    if BOOT_FAILURE.search(pending):
+                        raise RuntimeError('guest reported a boot failure')
+                    streams_failure = STREAMS_FAILURE.search(pending)
+                    if args.require_network_stack and streams_failure:
+                        raise RuntimeError(streams_failure[0].decode().strip())
+                    match = re.search(pattern, pending)
+                    if match is None:
+                        pending = pending[-65536:]
+                reported_version = match.groupdict().get('version')
+                if reported_version is not None:
+                    if expected_version is None:
+                        expected_version = reported_version
+                    elif reported_version != expected_version:
+                        raise RuntimeError(f'expected version {expected_version!r}, '
+                                           f'got {reported_version!r}')
+                pending = pending[match.end():]
+                if reply is not None:
+                    qemu.stdin.write(reply)
+                    qemu.stdin.flush()
+        finally:
+            if qemu.poll() is None:
+                qemu.terminate()
+                try:
+                    qemu.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    qemu.kill()
+    print(f'PASS {args.arch} UEFI boot and non-root console')
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Boot a Lumaris minimal UEFI image.')
+    parser.add_argument('arch', choices=PLATFORMS)
+    parser.add_argument('image', type=Path, help='image directory or x86-64 disk image')
+    parser.add_argument('--test', action='store_true', help='run serial console checks')
+    parser.add_argument('--require-network-stack', action='store_true',
+                        help='fail the console test on STREAMS boot errors')
+    parser.add_argument('--virtio-net', action='store_true',
+                        help='check modern VirtIO PCI network device attachment on LoongArch64')
+    parser.add_argument('--cpus', type=int, default=4)
+    parser.add_argument('--timeout', type=int, default=180)
+    parser.add_argument('--version', help='expected uname version in test mode')
+    parser.add_argument('--firmware-code', type=Path)
+    parser.add_argument('--firmware-vars', type=Path)
+    args = parser.parse_args()
+    if args.cpus < 1 or args.timeout < 1:
+        parser.error('--cpus and --timeout must be positive')
+    if args.require_network_stack and not args.test:
+        parser.error('--require-network-stack requires --test')
+    if args.virtio_net and (args.arch != 'loongarch64' or not args.test):
+        parser.error('--virtio-net requires loongarch64 and --test')
+
+    machine, platform_options, default_code, default_vars = PLATFORMS[args.arch]
+    code = args.firmware_code or Path(default_code)
+    variables = args.firmware_vars or Path(default_vars)
+    esp = args.image / 'esp.img'
+    archive = args.image / 'boot_archive'
+    if args.arch == 'x86_64' and args.image.is_file():
+        esp = args.image
+    files = [code, variables, esp]
+    if args.arch == 'riscv64':
+        files.append(archive)
+    for path in files:
+        if not path.is_file() or not os.access(path, os.R_OK):
+            parser.error(f'cannot read {path}')
+
+    binary = os.environ.get('QEMU', f'qemu-system-{args.arch}')
+    serial = 'stdio' if args.test else 'mon:stdio'
+    command = [binary, '-machine', machine, *platform_options, '-accel', 'tcg',
+               '-smp', str(args.cpus), '-m', '2G', '-display', 'none', '-nic', 'none',
+               '-monitor', 'none', '-serial', serial, '-no-reboot']
+    command += drive(code, 'if=pflash,unit=0,readonly=on')
+    command += drive(variables, 'if=pflash,unit=1,snapshot=on')
+    command += drive(esp, 'if=none,id=esp,snapshot=on')
+    command += ['-device', 'virtio-blk-pci,drive=esp,bootindex=0']
+    if args.virtio_net:
+        command += ['-netdev', 'user,id=net,restrict=on', '-device',
+                    'virtio-net-pci,netdev=net,disable-legacy=on,romfile=']
+    if args.arch == 'riscv64':
+        command += drive(archive, 'if=none,id=root,snapshot=on')
+        command += ['-device', 'virtio-blk-device,drive=root,bus=virtio-mmio-bus.7']
+    if not args.test:
+        os.execvp(binary, command)
+    test_console(command, args)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, RuntimeError) as error:
+        sys.exit(f'UEFI boot test failed: {error}')
