@@ -245,11 +245,21 @@ check_fasttraps(void)
 {
 	hrtime_t user = gethrvtime();
 	hrtime_t clock = __gethrtime();
+	processorid_t previous_binding;
+	int cpu_matches;
 	long nsec;
 	long sec = gate_call(LA_FAST_GETHRESTIME, 0, 0, 0, &nsec);
 
+	if (syscall(SYS_processor_bind, P_LWPID, P_MYID, 0,
+	    &previous_binding) != 0)
+		return (0);
+	cpu_matches = getcpuid() == 0;
+	if (syscall(SYS_processor_bind, P_LWPID, P_MYID, previous_binding,
+	    NULL) != 0)
+		return (0);
+
 	return (clock > 0 && __gethrtime() >= clock && user >= 0 &&
-	    gethrvtime() >= user && getcpuid() == 0 && gethomelgroup() == 0 &&
+	    gethrvtime() >= user && cpu_matches && gethomelgroup() == 0 &&
 	    sec >= 0 && nsec >= 0 && nsec < NANOSEC);
 }
 

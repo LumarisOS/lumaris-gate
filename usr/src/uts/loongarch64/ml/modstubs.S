@@ -228,6 +228,42 @@
 	stub sockfs, socket_setsockopt, nomod_zero
 	end_module sockfs
 
+	module dcopy, misc
+	stub dcopy, dcopy_alloc, nomod_minus_one
+	stub dcopy, dcopy_free, nomod_minus_one
+	stub dcopy, dcopy_cmd_alloc, nomod_minus_one
+	stub dcopy, dcopy_cmd_free, nomod_void
+	stub dcopy, dcopy_cmd_post, nomod_minus_one
+	stub dcopy, dcopy_cmd_poll, nomod_minus_one
+	end_module dcopy
+
+	module ipsecah, drv
+	stub ipsecah, sadb_acquire, nomod_zero, LA_MODS_WEAK
+	stub ipsecah, ipsecah_algs_changed, nomod_zero, LA_MODS_WEAK
+	stub ipsecah, sadb_alg_update, nomod_zero, LA_MODS_WEAK
+	stub ipsecah, sadb_unlinkassoc, nomod_zero, LA_MODS_WEAK
+	stub ipsecah, sadb_insertassoc, nomod_zero, LA_MODS_WEAK
+	stub ipsecah, ipsecah_in_assocfailure, nomod_zero, LA_MODS_WEAK
+	stub ipsecah, sadb_set_lpkt, nomod_zero, LA_MODS_WEAK
+	stub ipsecah, ipsecah_icmp_error, nomod_zero, LA_MODS_WEAK
+	end_module ipsecah
+
+	module ipsecesp, drv
+	stub ipsecesp, ipsecesp_algs_changed, nomod_zero, LA_MODS_WEAK
+	stub ipsecesp, ipsecesp_in_assocfailure, nomod_zero, LA_MODS_WEAK
+	stub ipsecesp, ipsecesp_icmp_error, nomod_zero, LA_MODS_WEAK
+	end_module ipsecesp
+
+	module keysock, drv
+	stub keysock, keysock_plumb_ipsec, nomod_zero, LA_MODS_WEAK
+	stub keysock, keysock_error, nomod_zero, LA_MODS_WEAK
+	stub keysock, keysock_passup, nomod_zero, LA_MODS_WEAK
+	end_module keysock
+
+	module spdsock, drv
+	stub spdsock, spdsock_update_pending_algs, nomod_zero, LA_MODS_WEAK
+	end_module spdsock
+
 	module procfs, fs
 	stub procfs, prfree, nomod_zero
 	stub procfs, prexit, nomod_zero
@@ -340,6 +376,7 @@
 	stub c2audit, audit_vncreate_finish, nomod_zero
 	stub c2audit, audit_chdirec, nomod_zero
 	stub c2audit, audit_setf, nomod_zero
+	stub c2audit, audit_sock, nomod_zero
 	stub c2audit, audit_fdsend, nomod_zero
 	stub c2audit, audit_fdrecv, nomod_zero
 	stub c2audit, audit_priv, nomod_zero

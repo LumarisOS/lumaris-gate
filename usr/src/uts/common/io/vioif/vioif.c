@@ -1698,10 +1698,11 @@ vioif_check_features(vioif_t *vif)
 static int
 vioif_select_interrupt_types(void)
 {
-#ifndef __aarch64__
+#if defined(__x86)
 	id_t id;
 	smbios_system_t sys;
 	smbios_info_t info;
+#endif
 
 	if (vioif_allowed_int_types != -1) {
 		/*
@@ -1711,6 +1712,7 @@ vioif_select_interrupt_types(void)
 		return (vioif_allowed_int_types);
 	}
 
+#if defined(__x86)
 	if (ksmbios == NULL ||
 	    (id = smbios_info_system(ksmbios, &sys)) == SMB_ERR ||
 	    smbios_info_common(ksmbios, id, &info) == SMB_ERR) {
@@ -1732,7 +1734,7 @@ vioif_select_interrupt_types(void)
 		 */
 		return (DDI_INTR_TYPE_FIXED);
 	}
-#endif /* __aarch64__ */
+#endif
 
 	return (VIRTIO_ANY_INTR_TYPE);
 }
@@ -2125,6 +2127,7 @@ vioif_attach(dev_info_t *dip, ddi_attach_cmd_t cmd)
 	vioif_get_data(vif);
 	mutex_exit(&vif->vif_mutex);
 
+	ddi_report_dev(dip);
 	return (DDI_SUCCESS);
 
 fail_shutdown:

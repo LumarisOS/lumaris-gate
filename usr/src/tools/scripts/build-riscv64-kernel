@@ -16,6 +16,7 @@ shift 3
 revision=3f7cd4cfd46338350ccedfc7356664508a61c688
 image=ghcr.io/n-hys/illumos-build@sha256:bf4da32d8241f88e97a9733528c0acebd4be9ef811d6cfe7a9bb6fe50c10fbe2
 host_os=$(uname -s)
+version=${LUMARIS_VERSION:-${VERSION:-SunOS Development}}
 
 if [[ ! -d "$proto/usr/include" ]]; then
 	printf 'Build the reference RV64 prototype tree first.\n' >&2
@@ -177,10 +178,10 @@ for directory in common contrib uts; do
 done
 
 build_kernel='
-	make=$1 jobs=$2 work=$3 root=$4 cross_tools=$5
-	shift 5
+	make=$1 jobs=$2 work=$3 root=$4 cross_tools=$5 version=$6
+	shift 6
 	args=(MACH=riscv64 "CODEMGR_WS=$work" "SRC=$work/src" "ROOT=$root"
-	    "CROSS_TOOLS=$cross_tools" RELEASE_BUILD= PATCHID=lumaris-rv64)
+	    "CROSS_TOOLS=$cross_tools" "VERSION=$version" "PATCHID=$version" RELEASE_BUILD=)
 	while [[ $1 != -- ]]; do
 		args+=("$1")
 		shift
@@ -204,7 +205,7 @@ build_kernel='
 
 if [[ $host_os = SunOS ]]; then
 	"$BASH" -ec "$build_kernel" build "$gmake" "$jobs" "$build" "$proto" \
-	    "$host_tools/.." "TARGET_PREFIX=$cross" GCC_MAJOR_VER=15 GCC_MINOR_VER=2 \
+	    "$host_tools/.." "$version" "TARGET_PREFIX=$cross" GCC_MAJOR_VER=15 GCC_MINOR_VER=2 \
 	    'ECHO=/usr/gnu/bin/echo -e' \
 	    STAND_MARCH=rv64ima_zicsr_zifencei \
 	    "RV64_SCOPE_LINK=/bin/sh $src/tools/scripts/link-riscv64-kernel-scope ${cross}ld ${cross}objcopy" \
@@ -218,5 +219,5 @@ else
 	    -v "$src/common/fs/ufsops.c:/reference/usr/src/common/fs/ufsops.c:ro" \
 	    -v "$src/contrib/zlib:/reference/usr/src/contrib/zlib:ro" \
 	    -v "$build:/work" -v "$proto:/proto:ro" "$image" /bin/bash -ec \
-	    "$build_kernel" build make "$jobs" /work /proto /reference/usr/src/cross -- "$@"
+	    "$build_kernel" build make "$jobs" /work /proto /reference/usr/src/cross "$version" -- "$@"
 fi

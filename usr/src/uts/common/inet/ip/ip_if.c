@@ -14676,6 +14676,7 @@ ill_dl_up(ill_t *ill, ipif_t *ipif, mblk_t *mp, queue_t *q)
 	/* Send down link-layer capabilities probe if not already done. */
 	ill_capability_probe(ill);
 
+#ifndef NO_NFS_DLBOOT
 	/*
 	 * Sysid used to rely on the fact that netboots set domainname
 	 * and the like. Now that miniroot boots aren't strictly netboots
@@ -14691,6 +14692,7 @@ ill_dl_up(ill_t *ill, ipif_t *ipif, mblk_t *mp, queue_t *q)
 		if (dhcpinit() != 0)
 			cmn_err(CE_WARN, "no cached dhcp response");
 	}
+#endif
 
 	/*
 	 * This operation will complete in ip_rput_dlpi with either

@@ -59,7 +59,8 @@ ldflags=(--no-relax --build-id=none -z max-page-size=0x1000)
 "${cross}objcopy" -O pei-loongarch64 --subsystem efi-app --image-base 0 \
     -j .text -j .rodata -j .reloc "$out/loader.elf" "$out/BOOTLOONGARCH64.EFI"
 
-"$make" -C "$platform/unix" OUT="$out" CROSS_COMPILE="$cross"
+"$make" -C "$platform/unix" OUT="$out" CROSS_COMPILE="$cross" \
+    "VERSION=${LUMARIS_VERSION:-${VERSION:-SunOS Development}}"
 
 for elf in "$out/loader.elf" "$out/unix"; do
 	segments=$(LC_ALL=C "${cross}readelf" -lW "$elf")

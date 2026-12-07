@@ -32,10 +32,14 @@ AWK ?= awk
 RPCGEN ?= rpcgen
 VTFONTCVT ?= vtfontcvt
 RELEASE ?= 5.11
-VERSION ?= LumarisOS
+VERSION ?= SunOS Development
+UNAME_M := $(notdir $(PLATFORM))
+empty :=
+space := $(empty) $(empty)
 PRIV_NAMES := $(OUT)/include/sys/priv_names.h
 PRIV_CONST := $(OUT)/include/sys/priv_const.h
 RPC_SZTYPES := $(OUT)/include/rpc/rpc_sztypes.h
+RPC_PMAP_PROT := $(OUT)/include/rpc/pmap_prot.h
 
 CPPFLAGS += -D_KERNEL -D_ELF64 -D__EXTENSIONS__ -I$(ARCH) -I$(PLATFORM) -I$(UTS)/common \
 	-I$(SRC)/head -I$(OUT)/include -nostdinc -isystem $(shell $(CC) -print-file-name=include)
@@ -101,7 +105,7 @@ GENUNIX_RUNTIME_FS := dnlc fdbuffer fem fs_subr fsflush gfs lookup nbmlock pathn
 GENUNIX_RUNTIME_VM := page_retire seg_dev seg_hole seg_kp seg_map seg_spt seg_vn vm_anon vm_rm vm_swap vm_usage vpm
 GENUNIX_RUNTIME_RPC := xdr xdr_array xdr_mem
 GENUNIX_RUNTIME_ARCH := confunix ip_ocsum mutex_prim rwlock_prim thread_load thread_start
-GENUNIX_RUNTIME_IO := avintr beep etheraddr l_strplumb pci_cap ptms_conf sad_conf str_conf stream strsun sundlpi suntpi tty_common tty_ptyconf vcons_conf
+GENUNIX_RUNTIME_IO := avintr beep etheraddr l_strplumb pci_cap ptms_conf sad_conf sock_conf str_conf stream strsun sundlpi suntpi tty_common tty_ptyconf vcons_conf
 GENUNIX_RUNTIME_SYSCALL := access acl adjtime alarm auditsys brandsys chdir chmod chown \
 	cladm close corectl fcntl fdsync getcwd getdents getloadavg getpagesizes getpid getrandom gid \
 	groups ioctl issetugid lgrpsys link lseek lwp_create lwp_info lwp_self lwp_sobj lwp_timer \
@@ -115,7 +119,7 @@ GENUNIX_RUNTIME_OBJECTS := $(addprefix $(OUT)/,$(addsuffix .o, \
 	$(GENUNIX_RUNTIME_OS) $(GENUNIX_RUNTIME_DISP) $(GENUNIX_RUNTIME_FS) \
 	$(GENUNIX_RUNTIME_VM) $(GENUNIX_RUNTIME_RPC) $(GENUNIX_RUNTIME_ARCH) \
 	$(GENUNIX_RUNTIME_IO) $(GENUNIX_RUNTIME_SYSCALL) \
-	acl_common blabel bootbanner conf ct_device ct_process devid devid_scsi exacct_core fnvpair fs_reparse id_space ilstr ippconf \
+	acl_common blabel bootbanner conf ct_device ct_process devid devid_scsi exacct_core fnvpair fs_reparse id_space ilstr inet_ntop ippconf \
 	ltos memchr nvpair nvpair_alloc_fixed octet popcountdi2 priv_const qsort secflags sha1 sscanf stdbit stol strtol strtoll strtoul strtoull \
 	swap_subr swap_vnops u8_textprep uconv xattr_common))
 GENUNIX_RUNTIME := $(OUT)/libgenunix-runtime-probe.a
@@ -182,8 +186,9 @@ UFS_OBJECTS := $(addprefix $(OUT)/,ufs_alloc.o ufs_bmap.o ufs_dir.o ufs_xattr.o 
 HSFS_OBJECTS := $(addprefix $(OUT)/,hsfs_node.o hsfs_subr.o hsfs_vfsops.o \
 	hsfs_vnops.o hsfs_susp.o hsfs_rrip.o hsfs_susp_subr.o)
 ZFS_OBJECTS := $(addprefix $(OUT)/zfs/, $(ZFS_OBJS) $(LUA_OBJS) spa_boot.o)
+SHA1_PROVIDER_OBJS := $(filter-out sha1.o,$(SHA1_OBJS))
 ZFS_CRYPTO_OBJECTS := $(addprefix $(OUT)/crypto/, $(KCF_OBJS) $(SWRANDPROV_OBJS) \
-	$(SHA1_OBJS) $(SHA2_OBJS) $(SKEIN_OBJS) $(EDONR_OBJS))
+	$(SHA1_PROVIDER_OBJS) $(SHA2_OBJS) $(SKEIN_OBJS) $(EDONR_OBJS))
 ZFS_CRYPTO_MODULES := $(addprefix $(OUT)/kernel/misc/,kcf sha1 sha2 skein edonr) \
 	$(OUT)/kernel/crypto/swrand
 ROOT_FS_MODULES := $(addprefix $(OUT)/kernel/fs/,ufs hsfs zfs) $(OUT)/kernel/misc/fssnap_if \
@@ -208,9 +213,18 @@ VIRTIO_OBJECTS := $(addprefix $(OUT)/,virtio_main.o virtio_dma.o virtio_legacy.o
 BLOCK_OBJECTS := $(OUT)/vioblk.o $(OUT)/blkdev.o $(OUT)/cmlb.o
 BLOCK_MODULES := $(addprefix $(OUT)/kernel/,misc/virtio drv/vioblk drv/blkdev misc/cmlb)
 MODULE_DEPS := $(addprefix $(OUT)/,specfs-deps.o dev-deps.o dld-deps.o dls-deps.o consconfig-deps.o conskbd-deps.o wc-deps.o ufs-deps.o ts-deps.o vioblk-deps.o blkdev-deps.o zfs-deps.o digest-deps.o swrand-deps.o random-deps.o pipe-deps.o)
+INET := $(UTS)/common/inet
+INET_DRIVERS := arp icmp icmp6 ip ip6 tcp tcp6 udp udp6
+INET_MODULES := $(addprefix $(OUT)/kernel/, $(addprefix drv/,$(INET_DRIVERS)) \
+	fs/sockfs misc/dcopy misc/md5 misc/hook misc/neti misc/cc cc/cc_sunreno \
+	cc/cc_newreno cc/cc_cubic strmod/timod drv/vioif mac/mac_ether)
+INET_CONFIGS := $(addprefix $(OUT)/kernel/drv/,$(addsuffix .conf,$(INET_DRIVERS) vioif))
+INET_STRMODS := $(addprefix $(OUT)/kernel/strmod/,arp icmp ip tcp udp)
+INET_SOCKMODS := $(addprefix $(OUT)/kernel/socketmod/,icmp tcp udp)
+
 GATE_MODULES := $(STARTUP_FS_MODULES) $(SYSCALL_MODULES) $(CONSOLE_MODULES) $(ROOT_FS_MODULES) $(SCHED_MODULES) \
 	$(ROOT_DRIVER_MODULES) $(LOGIN_MODULES) $(BLOCK_MODULES) $(addprefix $(OUT)/kernel/drv/,asy ramdisk dld) \
-	$(EXEC_MODULES) $(addprefix $(OUT)/kernel/misc/,strplumb dls mac)
+	$(EXEC_MODULES) $(INET_MODULES) $(addprefix $(OUT)/kernel/misc/,strplumb dls mac)
 GATE_MODULE_EXPORTS := $(OUT)/gate-module-exports.rsp
 RUNTIME_ZLIB_OBJECTS := $(addprefix $(OUT)/,inflate.o inftrees.o inffast.o \
 	adler32.o crc32.o zutil.o deflate.o trees.o)
@@ -224,7 +238,8 @@ serial-module: $(CONSOLE_MODULES) $(OUT)/kernel/drv/asy $(CONSOLE_CONFIGS)
 startup-fs-modules: $(STARTUP_FS_MODULES)
 root-fs-modules: $(ROOT_FS_MODULES)
 elfexec-module: $(OUT)/kernel/exec/elfexec
-gate-modules: $(GATE_MODULE_EXPORTS) $(CONSOLE_CONFIGS) $(LOGIN_CONFIGS) $(addprefix $(OUT)/kernel/drv/,ramdisk.conf pseudo.conf options.conf clone.conf vioblk.conf dld.conf zfs.conf) $(OUT)/kernel/drv/zfs
+gate-modules: $(GATE_MODULE_EXPORTS) $(CONSOLE_CONFIGS) $(LOGIN_CONFIGS) $(addprefix $(OUT)/kernel/drv/,ramdisk.conf pseudo.conf options.conf clone.conf vioblk.conf dld.conf zfs.conf) $(OUT)/kernel/drv/zfs \
+	$(INET_CONFIGS) $(INET_STRMODS) $(INET_SOCKMODS)
 gate-main-link: $(GATE_MAIN_INPUTS) $(OUT)/unix.lds $(GATE_MODULE_EXPORTS)
 	$(LD) $(LDFLAGS) -T $(OUT)/unix.lds $(addprefix -u ,$(MODULE_EXPORTS)) \
 	    @$(GATE_MODULE_EXPORTS) -o $(OUT)/unix-main $(GATE_MAIN_INPUTS)
@@ -421,6 +436,16 @@ $(RPC_SZTYPES): $(UTS)/common/rpc/rpc_sztypes.x Makefile
 	if cmp -s $@.tmp $@; then rm -f $@.tmp; else mv $@.tmp $@; fi
 	rm -f $@.rpcgen
 
+$(RPC_PMAP_PROT): $(UTS)/common/rpc/pmap_prot.x Makefile
+	mkdir -p $(@D)
+	$(AWK) 'BEGIN { print "#ifndef _RPC_PMAP_PROT_H\n#define _RPC_PMAP_PROT_H" } \
+	    BEGIN { print "#include <rpc/rpc.h>" } \
+	    /^%#else.*ndef _KERNEL/ { kernel = 1; next } \
+	    /^%#endif.*ndef _KERNEL/ { kernel = 0; found = 1 } \
+	    kernel && sub(/^%/, "") { print } \
+	    END { if (!found) exit 1; print "#endif" }' $< > $@.tmp
+	mv $@.tmp $@
+
 $(OBJECTS) $(BOOTSTRAP_ONLY_OBJECTS) $(GENUNIX_BOOTSTRAP_OBJECTS) $(GENUNIX_RUNTIME_OBJECTS) $(OUT)/fssnap_if.o $(OUT)/ramdisk.o $(GATE_MAIN_OBJECTS): | $(PRIV_NAMES)
 
 $(OUT)/unix: $(UNIX_INPUTS) $(OUT)/unix.lds
@@ -476,14 +501,25 @@ $(addprefix $(OUT)/,$(addsuffix .o,vm_page page_lock seg_kmem seg_kpm vm_as vm_s
 $(OUT)/main.o $(OUT)/modctl.o $(OUT)/modconf.o $(OUT)/space.o $(OUT)/vmem.o $(OUT)/kmem.o $(OUT)/kstat_fr.o $(OUT)/mem_config_stubs.o $(OUT)/strext.o $(OUT)/subr.o $(OUT)/watchpoint.o $(OUT)/bp_map.o: $(OUT)/%.o: $(UTS)/common/os/%.c
 	$(CC) $(CPPFLAGS) $(ARCHFLAGS) $(MI_CFLAGS) -MMD -MP -c $< -o $@
 
-$(addprefix $(OUT)/,$(addsuffix .o,$(GENUNIX_RUNTIME_OS) ksyms_snapshot proc)): $(OUT)/%.o: $(UTS)/common/os/%.c
+$(addprefix $(OUT)/,$(addsuffix .o,$(filter-out vers,$(GENUNIX_RUNTIME_OS)) ksyms_snapshot proc)): $(OUT)/%.o: $(UTS)/common/os/%.c
 	$(CC) $(CPPFLAGS) $(ARCHFLAGS) $(MI_CFLAGS) -MMD -MP -c $< -o $@
 
 $(OUT)/clock_tick.o $(OUT)/cpu.o $(OUT)/cpu_intr.o $(OUT)/cpu_pm.o \
 $(OUT)/rctl_proc.o $(OUT)/softint.o $(OUT)/vm_pageout.o: CPPFLAGS += -D_MACHDEP
 $(OUT)/clock_tick.o: private ARCHFLAGS += -mno-direct-extern-access
 $(OUT)/clock.o $(OUT)/sysent.o $(OUT)/timer.o $(OUT)/timers.o: CPPFLAGS += -U__EXTENSIONS__
-$(OUT)/vers.o: CPPFLAGS += '-DUTS_RELEASE="$(RELEASE)"' '-DUTS_VERSION="$(VERSION)"' '-DUTS_PLATFORM="loongvirt"'
+UTS_DEFINES = -DUTS_RELEASE="$(subst $(space),_,$(strip $(RELEASE)))" \
+	-DUTS_VERSION="$(subst $(space),_,$(strip $(VERSION)))" -DUTS_PLATFORM="$(UNAME_M)"
+
+.PHONY: check-uts-version
+$(OUT)/uts-version: check-uts-version
+	mkdir -p $(@D)
+	printf '%s\n' '$(UTS_DEFINES)' > $@.tmp
+	if cmp -s $@.tmp $@; then rm -f $@.tmp; else mv $@.tmp $@; fi
+
+$(OUT)/vers.o: $(UTS)/common/os/vers.c $(OUT)/uts-version Makefile
+	$(CC) $(CPPFLAGS) $(ARCHFLAGS) $(CFLAGS) -MMD -MP \
+	    $(foreach define,$(UTS_DEFINES),'$(define)') -c $< -o $@
 
 $(addprefix $(OUT)/,$(addsuffix .o,$(GENUNIX_RUNTIME_DISP) thread)): $(OUT)/%.o: $(UTS)/common/disp/%.c
 	$(CC) $(CPPFLAGS) -D_MACHDEP $(ARCHFLAGS) $(MI_CFLAGS) -MMD -MP -c $< -o $@
@@ -717,7 +753,7 @@ $(OUT)/kernel/fs/ufs: $(UFS_OBJECTS) $(OUT)/ufs-deps.o
 $(OUT)/kernel/fs/hsfs: $(HSFS_OBJECTS)
 $(OUT)/kernel/fs/zfs: $(ZFS_OBJECTS) $(OUT)/zfs-deps.o
 $(OUT)/kernel/misc/kcf: $(addprefix $(OUT)/crypto/,$(KCF_OBJS))
-$(OUT)/kernel/misc/sha1: $(addprefix $(OUT)/crypto/,$(SHA1_OBJS)) $(OUT)/digest-deps.o
+$(OUT)/kernel/misc/sha1: $(addprefix $(OUT)/crypto/,$(SHA1_PROVIDER_OBJS)) $(OUT)/digest-deps.o Makefile
 $(OUT)/kernel/misc/sha2: $(addprefix $(OUT)/crypto/,$(SHA2_OBJS)) $(OUT)/digest-deps.o
 $(OUT)/kernel/misc/skein: $(addprefix $(OUT)/crypto/,$(SKEIN_OBJS)) $(OUT)/digest-deps.o
 $(OUT)/kernel/misc/edonr: $(addprefix $(OUT)/crypto/,$(EDONR_OBJS)) $(OUT)/digest-deps.o
@@ -755,6 +791,70 @@ $(foreach dir,$(ZFS) $(ZFS)/lua $(SRC)/common/zfs $(SRC)/common/lz4 $(UTS)/riscv
 $(foreach dir,$(addprefix $(CRYPTO_UTS)/,api core io spi) \
 	$(addprefix $(CRYPTO_SRC)/,modes rng sha1 sha2 skein edonr),\
 	$(eval $(call compile_module_objects,crypto,$(dir))))
+
+INET_SOURCE_DIRS := $(INET) $(addprefix $(INET)/,arp cc icmp ilb ip rts sctp tcp udp) \
+	$(UTS)/common/os $(UTS)/common/io $(UTS)/common/io/vioif \
+	$(UTS)/common/io/mac/plugins $(UTS)/common/fs/sockfs \
+	$(CRYPTO_UTS)/io $(CRYPTO_SRC)/md5 $(SRC)/common/inet $(SRC)/common/net/patricia
+$(foreach dir,$(INET_SOURCE_DIRS),$(eval $(call compile_module_objects,inet,$(dir))))
+
+define inet_module
+$(OUT)/kernel/$(1): $(addprefix $(OUT)/inet/,$(2)) $(if $(3),$(OUT)/inet/$(notdir $(1))-deps.o) module.lds
+	mkdir -p $$(@D)
+	$$(LD) --no-relax -r -T module.lds -o $$@ $$(filter %.o,$$^)
+INET_OBJECTS += $(2)
+ifneq ($(strip $(3)),)
+$(OUT)/inet/$(notdir $(1))-deps.o: module-deps.S
+	mkdir -p $$(@D)
+	$$(CC) $$(CPPFLAGS) -D_ASM $$(ARCHFLAGS) '-DLA_MODULE_DEPS=$(foreach dep,$(3),needed $(dep) ;)' -c $$< -o $$@
+endif
+endef
+
+$(eval $(call inet_module,drv/ip,$(IP_OBJS),misc/md5 misc/kcf crypto/swrand misc/hook misc/neti misc/cc cc/cc_sunreno cc/cc_newreno cc/cc_cubic))
+$(eval $(call inet_module,drv/ip6,$(IP6_OBJS),drv/ip))
+$(eval $(call inet_module,drv/arp,$(ARP_OBJS),drv/ip))
+$(eval $(call inet_module,drv/icmp,$(ICMP_OBJS),drv/ip fs/sockfs))
+$(eval $(call inet_module,drv/icmp6,$(ICMP6_OBJS),drv/ip drv/ip6 drv/icmp))
+$(eval $(call inet_module,drv/tcp,$(TCP_OBJS),drv/ip misc/md5 fs/sockfs))
+$(eval $(call inet_module,drv/tcp6,$(TCP6_OBJS),drv/tcp drv/ip drv/ip6))
+$(eval $(call inet_module,drv/udp,$(UDP_OBJS),drv/ip fs/sockfs))
+$(eval $(call inet_module,drv/udp6,$(UDP6_OBJS),drv/udp drv/ip drv/ip6))
+$(eval $(call inet_module,fs/sockfs,$(SOCK_OBJS),drv/ip))
+$(eval $(call inet_module,misc/dcopy,dcopy.o))
+$(eval $(call inet_module,misc/md5,$(MD5_OBJS),misc/kcf))
+$(eval $(call inet_module,misc/hook,$(HOOK_OBJS)))
+$(eval $(call inet_module,misc/neti,$(NETI_OBJS),misc/hook))
+$(eval $(call inet_module,misc/cc,$(CC_OBJS)))
+$(eval $(call inet_module,cc/cc_sunreno,$(CC_SUNRENO_OBJS),misc/cc))
+$(eval $(call inet_module,cc/cc_newreno,$(CC_NEWRENO_OBJS),misc/cc))
+$(eval $(call inet_module,cc/cc_cubic,$(CC_CUBIC_OBJS),misc/cc cc/cc_newreno))
+$(eval $(call inet_module,strmod/timod,$(TIMOD_OBJS)))
+$(eval $(call inet_module,drv/vioif,$(VIOIF_OBJS),misc/virtio misc/mac))
+$(eval $(call inet_module,mac/mac_ether,$(MAC_ETHER_OBJS),misc/mac))
+
+$(addprefix $(OUT)/inet/,$(INET_OBJECTS)): CPPFLAGS += -I$(UTS)/common/io/bpf
+$(addprefix $(OUT)/inet/,$(INET_OBJECTS)): | $(PRIV_CONST) $(PRIV_NAMES) $(RPC_SZTYPES)
+$(OUT)/inet/ip_if.o: CPPFLAGS += -DNO_NFS_DLBOOT
+$(addprefix $(OUT)/inet/,tcp.o tcp_bind.o udp.o): $(RPC_PMAP_PROT)
+$(OUT)/inet/md5.o $(OUT)/inet/md5_mod.o: CPPFLAGS += -I$(CRYPTO_SRC)
+$(addprefix $(OUT)/inet/,$(VIOIF_OBJS)): CPPFLAGS += -I$(UTS)/common/io/virtio
+
+$(OUT)/inet_ntop.o: $(INET)/ip/inet_ntop.c
+	$(CC) $(CPPFLAGS) $(ARCHFLAGS) $(MI_CFLAGS) -MMD -MP -c $< -o $@
+
+$(INET_CONFIGS): $(OUT)/kernel/drv/%.conf: %.conf
+	mkdir -p $(@D)
+	cp $< $@
+vpath %.conf $(addprefix $(INET)/,arp ip tcp udp) $(UTS)/common/io/vioif
+
+$(INET_STRMODS): $(OUT)/kernel/strmod/%: $(OUT)/kernel/drv/%
+	mkdir -p $(@D)
+	ln -f $< $@
+$(INET_SOCKMODS): $(OUT)/kernel/socketmod/%: $(OUT)/kernel/drv/%
+	mkdir -p $(@D)
+	ln -f $< $@
+
+-include $(addprefix $(OUT)/inet/,$(INET_OBJECTS:.o=.d))
 
 $(OUT)/string.o: $(SRC)/common/util/string.c
 	$(CC) $(CPPFLAGS) $(ARCHFLAGS) $(MI_CFLAGS) -MMD -MP -c $< -o $@

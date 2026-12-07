@@ -28,7 +28,7 @@ export SRC="$CODEMGR_WS/usr/src"
 export ROOT="$CODEMGR_WS/proto/root_riscv64"
 export MULTI_PROTO=no
 export NIGHTLY_OPTIONS=-nrt
-export VERSION="${LUMARIS_VERSION:-lumaris-riscv64}"
+export VERSION="${LUMARIS_VERSION:-${VERSION:-}}"
 
 export DMAKE_MODE=parallel
 export DMAKE_MAX_JOBS="${DMAKE_MAX_JOBS:-4}"

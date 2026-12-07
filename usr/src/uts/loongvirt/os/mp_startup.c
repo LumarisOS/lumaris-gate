@@ -108,8 +108,7 @@ la_mp_startup(void)
 	cpu_enable_intr(cp);
 	cpu_add_active(cp);
 	mutex_exit(&cpu_lock);
-	cmn_err(CE_CONT, "?cpu%d: LoongArch core %u online\n", cp->cpu_id,
-	    cp->cpu_m.mcpu_coreid);
+	cmn_err(CE_CONT, "?cpu%d initialization complete - online\n", cp->cpu_id);
 	__atomic_store_n(&la_mp_started, cp->cpu_id, __ATOMIC_RELEASE);
 	thread_exit();
 	panic("LoongArch CPU startup thread returned");

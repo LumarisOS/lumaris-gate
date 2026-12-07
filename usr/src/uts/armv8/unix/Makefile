@@ -99,7 +99,7 @@ UNIX_DIR	= .
 #	Overrides
 #
 CLEANFILES	+= $(UNIX_O) $(MODSTUBS_O) $(KRTLD_O) $(KRTLD_OBJECTS) \
-		   $(OBJS_DIR)/vers.c $(OBJS_DIR)/vers.o \
+		   $(OBJS_DIR)/vers.c $(OBJS_DIR)/vers.o $(OBJS_DIR)/uts-version \
 		   $(OBJS_DIR)/$(FONT).c $(OBJS_DIR)/$(FONT).o \
 		   $(CPU_OBJ) $(CPULIB) \
 		   $(DTRACESTUBS_O) $(DTRACESTUBS_O:%.o=%.s) $(DTRACESTUBS) \
@@ -153,6 +153,12 @@ clean:		$(CLEAN_DEPS)
 clobber:	$(CLOBBER_DEPS)
 
 install:	$(INSTALL_DEPS)
+
+$(OBJS_DIR)/uts-version: FRC
+	@printf '%s\n' '$(RELEASE)' '$(VERSION)' '$(UNAME_M)' > $@.tmp
+	@if cmp -s $@.tmp $@; then $(RM) $@.tmp; else $(MV) $@.tmp $@; fi
+
+$(OBJS_DIR)/vers.o: $(OBJS_DIR)/uts-version $(SRC)/uts/common/os/vers.c
 
 $(UNIX_O):	$(OBJECTS) $(CTFEXTRAOBJS)
 	$(LD) -r -o $@ $(OBJECTS) $(OBJS_DIR)/vers.o

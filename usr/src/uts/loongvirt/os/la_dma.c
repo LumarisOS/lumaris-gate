@@ -9,6 +9,7 @@
 #include <vm/as.h>
 #include <vm/hat.h>
 #include <vm/page.h>
+#include <vm/seg_kmem.h>
 
 #define	LA_DMA_POOL_SIZE	(2UL << 20)
 #define	LA_DMA_QUANTUM		sizeof (uint64_t)
@@ -65,21 +66,35 @@ i_ddi_mem_alloc(dev_info_t *dip, ddi_dma_attr_t *attr, size_t length,
 	void *pa;
 
 	(void) dip;
-	(void) cansleep;
 	(void) accattr;
 	if (ap == NULL || !la_dma_attr_valid(attr) ||
 	    !i_ddi_check_cache_attr(flags) || length == 0 ||
-	    length > LA_DMA_POOL_SIZE || length > attr->dma_attr_maxxfer ||
+	    length > attr->dma_attr_maxxfer ||
 	    length - 1 > attr->dma_attr_count_max)
+		return (DDI_FAILURE);
+	align = MAX(LA_DMA_QUANTUM, MAX(attr->dma_attr_align,
+	    attr->dma_attr_minxfer));
+	boundary = attr->dma_attr_seg + 1;
+	if (length > PAGESIZE && attr->dma_attr_addr_lo == 0 &&
+	    attr->dma_attr_addr_hi >= LA_PA_MASK && align <= PAGESIZE &&
+	    (boundary == 0 || boundary >= PAGESIZE) &&
+	    (length - 1) / PAGESIZE <
+	    (size_t)MIN(attr->dma_attr_sgllen, LA_DMA_MAX_COOKIES)) {
+		*addrp = segkmem_alloc_permanent(heap_arena,
+		    P2ROUNDUP(length, PAGESIZE), cansleep ? VM_SLEEP : VM_NOSLEEP);
+		if (*addrp != NULL) {
+			if (real_length != NULL)
+				*real_length = length;
+			return (DDI_SUCCESS);
+		}
+	}
+	if (length > LA_DMA_POOL_SIZE)
 		return (DDI_FAILURE);
 	lower = MAX(la_dma_base, attr->dma_attr_addr_lo);
 	upper = MIN(la_dma_base + LA_DMA_POOL_SIZE - 1, attr->dma_attr_addr_hi);
 	if (lower > upper)
 		return (DDI_FAILURE);
-	align = MAX(LA_DMA_QUANTUM, MAX(attr->dma_attr_align,
-	    attr->dma_attr_minxfer));
 	size = P2ROUNDUP(length, LA_DMA_QUANTUM);
-	boundary = attr->dma_attr_seg + 1;
 	if (boundary != 0 && (size > boundary || align > boundary))
 		return (DDI_FAILURE);
 	pa = vmem_xalloc(la_dma_arena, size, align, 0, boundary,
@@ -95,6 +110,11 @@ i_ddi_mem_alloc(dev_info_t *dip, ddi_dma_attr_t *attr, size_t length,
 void
 i_ddi_mem_free(caddr_t addr, ddi_acc_hdl_t *ap)
 {
+	if (((uintptr_t)addr & ~LA_PA_MASK) != LA_DMW_CACHED) {
+		segkmem_free(heap_arena, addr, P2ROUNDUP((size_t)ap->ah_len,
+		    PAGESIZE));
+		return;
+	}
 	vmem_xfree(la_dma_arena, (void *)la_direct_pa(addr),
 	    P2ROUNDUP((size_t)ap->ah_len, LA_DMA_QUANTUM));
 }
