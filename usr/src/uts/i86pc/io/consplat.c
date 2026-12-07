@@ -362,6 +362,42 @@ find_fb_dev(dev_info_t *dip, void *param)
 	return (DDI_WALK_PRUNECHILD);
 }
 
+static int
+find_linear_fb_dev(dev_info_t *dip, void *arg)
+{
+	dev_info_t **found = arg;
+	int *addresses;
+	uint_t count;
+	uint_t class_code;
+
+	class_code = ddi_prop_get_int(DDI_DEV_T_ANY, dip, DDI_PROP_DONTPASS,
+	    "class-code", 0);
+	if ((class_code >> 16) != PCI_CLASS_DISPLAY ||
+	    ddi_prop_lookup_int_array(DDI_DEV_T_ANY, dip, DDI_PROP_DONTPASS,
+	    "assigned-addresses", &addresses, &count) != DDI_PROP_SUCCESS)
+		return (DDI_WALK_CONTINUE);
+
+	for (uint_t index = 0; index < count / (sizeof (pci_regspec_t) /
+	    sizeof (*addresses)); index++) {
+		const pci_regspec_t *reg = (pci_regspec_t *)addresses + index;
+		uint_t space = reg->pci_phys_hi & PCI_ADDR_MASK;
+		uint64_t base = ((uint64_t)reg->pci_phys_mid << 32) |
+		    reg->pci_phys_low;
+		uint64_t size = ((uint64_t)reg->pci_size_hi << 32) |
+		    reg->pci_size_low;
+
+		if ((space == PCI_ADDR_MEM32 || space == PCI_ADDR_MEM64) &&
+		    base != 0 && fb_info.paddr >= base && fb_info.fb_size <= size &&
+		    fb_info.paddr - base <= size - fb_info.fb_size &&
+		    i_ddi_attach_node_hierarchy(dip) == DDI_SUCCESS) {
+			*found = dip;
+			break;
+		}
+	}
+	ddi_prop_free(addresses);
+	return (*found != NULL ? DDI_WALK_TERMINATE : DDI_WALK_CONTINUE);
+}
+
 /*
  * The first round search is to find:
  * 1) a VGA device.
@@ -380,8 +416,19 @@ plat_fbpath(void)
 	static char *fbpath = NULL;
 	static char fbpath_buf[MAXPATHLEN];
 
-	/* first round search */
 	param.found_dip = NULL;
+	if ((fb_info.fb_type == FB_TYPE_RGB ||
+	    fb_info.fb_type == FB_TYPE_INDEXED) && fb_info.paddr != 0 &&
+	    fb_info.fb_size != 0) {
+		ddi_walk_devs(ddi_root_node(), find_linear_fb_dev,
+		    &param.found_dip);
+		if (param.found_dip != NULL) {
+			(void) ddi_pathname(param.found_dip, fbpath_buf);
+			return (fbpath_buf);
+		}
+	}
+
+	/* first round search */
 	param.vga_enable = 1;
 	ddi_walk_devs(ddi_root_node(), find_fb_dev, &param);
 
